@@ -9,6 +9,7 @@ export default function Dashboard() {
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
       if (!data.user) nav("/login", { replace: true });
+      else if (!data.user.user_metadata?.onboarded) nav("/onboarding", { replace: true });
       else setEmail(data.user.email ?? "");
     });
   }, [nav]);
