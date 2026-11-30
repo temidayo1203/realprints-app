@@ -176,7 +176,7 @@ export default function Dashboard() {
                     <div className="p-card-head"><div><h3>Start from a template</h3><p>Pick a product — then make it yours in the studio</p></div><Link className="p-link" to="/studio">See all →</Link></div>
                     <div className="p-templates">
                       {[
-                        ["👕", "T-shirt", "From ₦4,250", "#eef7c9"],
+                        ["👕", "T-shirt", "From ₦4,250", "#e3edff"],
                         ["👜", "Tote bag", "From ₦1,800", "#fff3dd"],
                         ["🧥", "Hoodie", "From ₦8,000", "#e9f1ff"],
                         ["🧢", "Cap", "From ₦3,700", "#f0f0ec"],
