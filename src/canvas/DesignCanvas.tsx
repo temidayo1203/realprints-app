@@ -203,7 +203,7 @@ export default function DesignCanvas({ product }: { product: Mock }) {
     const cv = cvRef.current!, z = zoneRect();
     const t = new fabric.IText("Your text", {
       left: z.left + z.w / 2, top: z.top + z.h / 2, originX: "center", originY: "center",
-      fontFamily: "Bitter", fontSize: z.pxPerCm * 3, fill: "#1b1b1f",
+      fontFamily: "Goga", fontSize: z.pxPerCm * 3, fill: "#1b1b1f",
     });
     (t as fabric.FabricObject & { rp?: object }).rp = { kind: "text" };
     cv.add(t); cv.setActiveObject(t); cv.renderAll();
@@ -244,13 +244,13 @@ export default function DesignCanvas({ product }: { product: Mock }) {
       cv.add(t);
     };
     if (i === 0) {
-      mk("YOUR BRAND", z.h * 0.32, 4.2, "Bitter", "700");
+      mk("YOUR BRAND", z.h * 0.32, 4.2, "Goga", "700");
       mk("est. 2026 · made in Nigeria", z.h * 0.45, 1.4, "Inter");
       mk("Lagos · Abuja · Port Harcourt", z.h * 0.72, 1.6, "Inter");
     } else {
       mk("TEAM", z.h * 0.25, 2.2, "Inter", "700");
-      mk("NAME", z.h * 0.38, 5.5, "Bitter", "700");
-      mk("07", z.h * 0.6, 7, "Bitter", "700");
+      mk("NAME", z.h * 0.38, 5.5, "Goga", "700");
+      mk("07", z.h * 0.6, 7, "Goga", "700");
     }
     cv.renderAll();
   };

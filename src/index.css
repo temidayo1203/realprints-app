@@ -1,6 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Slabo+13px&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
-:root { --slabo: 'Slabo 13px', serif; --navy: #1b1b3e; }
+@font-face { font-family: "Goga"; src: url("/fonts/goga/GogaTest-Regular-BF6646d5d84f69b.otf"); font-weight: 400; }
+@font-face { font-family: "Goga"; src: url("/fonts/goga/GogaTest-Medium-BF6646d5d84754e.otf"); font-weight: 500; }
+@font-face { font-family: "Goga"; src: url("/fonts/goga/GogaTest-Semibold-BF6646d5d8544cf.otf"); font-weight: 600; }
+@font-face { font-family: "Goga"; src: url("/fonts/goga/GogaTest-Bold-BF6646d5d83c978.otf"); font-weight: 700; }
+
+:root { --slabo: 'Goga', serif; --navy: #1b1b3e; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { font-family: 'Inter', sans-serif; color: #1b1b1f; }
 a { text-decoration: none; color: inherit; }
