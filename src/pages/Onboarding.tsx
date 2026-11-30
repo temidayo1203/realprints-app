@@ -87,7 +87,7 @@ export default function Onboarding() {
         onboarded: true,
       },
     });
-    nav("/dashboard", { replace: true });
+    nav("/studio", { replace: true });
   };
 
   if (!ready) return null;
@@ -196,7 +196,7 @@ export default function Onboarding() {
             {step < 5 ? (
               <button type="button" className="ob-next" onClick={next}>Continue</button>
             ) : (
-              <button type="button" className="ob-next" onClick={finish} disabled={saving}>{saving ? "Saving…" : "Go to my dashboard →"}</button>
+              <button type="button" className="ob-next" onClick={finish} disabled={saving}>{saving ? "Saving…" : "Start designing →"}</button>
             )}
           </div>
         </div>

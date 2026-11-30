@@ -1,0 +1,707 @@
+import { useEffect, useRef, useState, useCallback } from "react";
+import * as fabric from "fabric";
+import {
+  SIDES, CHECKS, PRICING, PRODUCT_COLORS, FONTS, TEXT_COLOURS, CLIPART, STORAGE_KEY,
+  type SideId, type SideDef,
+} from "./config";
+
+export interface Mock { name: string; img: string }
+
+type RailTab = "uploads" | "text" | "clipart" | "shapes" | "templates";
+type CheckSev = "error" | "warning";
+interface CheckResult { sev: CheckSev; msg: string; item?: fabric.FabricObject }
+interface SelInfo { type: string; wCm: number; hCm: number; rot: number; locked: boolean; dpi?: number }
+
+const CM = 2.54; // inches per cm — the single conversion constant
+
+export default function DesignCanvas({ product }: { product: Mock }) {
+  const boardRef = useRef<HTMLDivElement>(null);
+  const elRef = useRef<HTMLCanvasElement>(null);
+  const cvRef = useRef<fabric.Canvas | null>(null);
+  const sidesRef = useRef<Partial<Record<SideId, string>>>({});
+  const histRef = useRef<{ undo: string[]; redo: string[] }>({ undo: [], redo: [] });
+  const restoringRef = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const panRef = useRef<{ panning: boolean; x: number; y: number }>({ panning: false, x: 0, y: 0 });
+
+  const [sideId, setSideId] = useState<SideId>("front");
+  const [colorId, setColorId] = useState("");
+  const [rail, setRail] = useState<RailTab>("text");
+  const [sel, setSel] = useState<SelInfo | null>(null);
+  const [checks, setChecks] = useState<CheckResult[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const [hist, setHist] = useState({ undo: 0, redo: 0 });
+  const [preview, setPreview] = useState(false);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [price, setPrice] = useState(PRICING.base);
+  const [sheetOpen, setSheetOpen] = useState(false);
+
+  const side: SideDef = SIDES.find((s) => s.id === sideId)!;
+  const colors = PRODUCT_COLORS[product.name] || PRODUCT_COLORS["Unisex Classic Tee"];
+  const activeColor = colors.find((c) => c.id === colorId) || colors[0];
+  const boardW = () => boardRef.current?.clientWidth || 700;
+  const boardH = () => boardRef.current?.clientHeight || 640;
+
+  // print area geometry in canvas (unzoomed) px for current side
+  const zoneRect = useCallback(() => {
+    const bw = boardW(), bh = boardH();
+    const pxPerCm = Math.min((bw * 0.74) / side.cmW, (bh * 0.68) / side.cmH);
+    const w = side.cmW * pxPerCm, h = side.cmH * pxPerCm;
+    return { left: (bw - w) / 2, top: (bh - h) / 2 - bh * 0.04, w, h, pxPerCm };
+  }, [side, boardW, boardH]);
+
+  /* ---------- helpers ---------- */
+
+  const toViewport = (x: number, y: number) => {
+    const vpt = cvRef.current!.viewportTransform!;
+    return { x: x * vpt[0] + vpt[4], y: y * vpt[3] + vpt[5] };
+  };
+
+  const serialize = () =>
+    JSON.stringify((cvRef.current! as fabric.Canvas & { toJSON(p?: string[]): object }).toJSON(["rp", "id"]));
+
+  const luminance = (hex: string) => {
+    const c = hex.replace("#", "");
+    const f = (i: number) => {
+      const v = parseInt(c.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(0) + 0.7152 * f(2) + 0.0722 * f(4);
+  };
+  const contrast = (a: string, b: string) => {
+    const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (l1 + 0.05) / (l2 + 0.05);
+  };
+
+  const itemFill = (o: fabric.FabricObject): string | null => {
+    if (o.type === "i-text" || o.type === "text" || o.type === "textbox")
+      return typeof o.fill === "string" ? o.fill : null;
+    if (o.type === "rect" || o.type === "circle" || o.type === "triangle" || o.type === "path")
+      return typeof o.fill === "string" ? o.fill : null;
+    return null;
+  };
+
+  /* ---------- checks ---------- */
+
+  const runChecks = useCallback(() => {
+    const cv = cvRef.current;
+    if (!cv) return;
+    const z = zoneRect();
+    const zl = toViewport(z.left, z.top), zr = toViewport(z.left + z.w, z.top + z.h);
+    const margin = CHECKS.safeMarginCm * z.pxPerCm * cv.getZoom();
+    const results: CheckResult[] = [];
+    const items = cv.getObjects();
+
+    if (items.length > CHECKS.maxItemsPerSide)
+      results.push({ sev: "error", msg: "Too many items — remove some to continue." });
+
+    for (const o of items) {
+      const b = o.getBoundingRect();
+      const name = (o as ITextLike).text ? `"${(o as ITextLike).text!.slice(0, 14)}"` : o.type;
+      const inside =
+        b.left >= zl.x && b.top >= zl.y && b.left + b.width <= zr.x && b.top + b.height <= zr.y;
+      if (!inside) {
+        results.push({ sev: "error", item: o, msg: `“${name}” is outside the print area — move it inside the box or it will be cut off.` });
+      } else if (
+        b.left < zl.x + margin || b.top < zl.y + margin ||
+        b.left + b.width > zr.x - margin || b.top + b.height > zr.y - margin
+      ) {
+        results.push({ sev: "warning", item: o, msg: `“${name}” is close to the edge — keep 1 cm away so nothing is trimmed.` });
+      }
+
+      // image dpi
+      const rp = (o as fabric.FabricObject & { rp?: { kind?: string; srcW?: number } }).rp;
+      if (rp?.kind === "image" && rp.srcW) {
+        const wCm = (o.getScaledWidth() / z.pxPerCm);
+        const dpi = Math.round(rp.srcW / (wCm / CM));
+        if (dpi < CHECKS.dpiErrorBelow)
+          results.push({ sev: "error", item: o, msg: `Image is ${dpi} dpi at this size — under ${CHECKS.dpiErrorBelow}. Use a bigger file or place it smaller.` });
+        else if (dpi < CHECKS.dpiWarnBelow)
+          results.push({ sev: "warning", item: o, msg: `Image is ${dpi} dpi — ${CHECKS.dpiWarnBelow} dpi or more prints sharp.` });
+      }
+
+      // small text
+      if (o instanceof fabric.IText || o.type === "i-text") {
+        const hCm = ((o.height || 0) * (o.scaleY || 1)) / z.pxPerCm;
+        if (hCm < CHECKS.minTextCm)
+          results.push({ sev: "warning", item: o, msg: `“${name}” is very small — letters under ${CHECKS.minTextCm} cm can print unclear.` });
+      }
+
+      // contrast vs product colour
+      const fill = itemFill(o);
+      if (fill && activeColor && contrast(fill, activeColor.hex) < CHECKS.minContrast)
+        results.push({ sev: "warning", item: o, msg: `“${name}” may blend into the ${activeColor.name} product colour.` });
+    }
+    setChecks(results);
+  }, [zoneRect, activeColor]);
+
+  /* ---------- price (placeholder; server endpoint replaces this) ---------- */
+
+  const reprice = useCallback(() => {
+    let p = PRICING.base;
+    for (const s of SIDES) {
+      const json = s.id === sideId
+        ? JSON.parse(serialize())
+        : sidesRef.current[s.id] ? JSON.parse(sidesRef.current[s.id]!) : null;
+      const n = json?.objects?.length || 0;
+      if (n === 0) continue;
+      p += s.id === "front" || s.id === "back" ? PRICING.frontOrBackPrint : PRICING.sleevePrint;
+      if (n > 1) p += (n - 1) * PRICING.extraItem;
+    }
+    setPrice(p);
+  }, [sideId]);
+
+  /* ---------- persistence ---------- */
+
+  const snapshot = useCallback(() => {
+    if (restoringRef.current) return;
+    histRef.current.undo.push(serialize());
+    if (histRef.current.undo.length > 40) histRef.current.undo.shift();
+    histRef.current.redo = [];
+    setHist({ undo: histRef.current.undo.length, redo: 0 });
+  }, []);
+
+  const autosave = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      sidesRef.current[sideId] = serialize();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        product: product.name, colorId: activeColor?.id,
+        sides: sidesRef.current, version: Date.now(),
+      }));
+      setSavedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    }, 900);
+  }, [sideId, product.name, activeColor]);
+
+  const onCanvasChange = useCallback(() => {
+    snapshot(); runChecks(); reprice(); autosave(); updateSel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runChecks, reprice, autosave, snapshot]);
+
+  /* ---------- selection ---------- */
+
+  const updateSel = () => {
+    const o = cvRef.current?.getActiveObject();
+    if (!o) return setSel(null);
+    const z = zoneRect();
+    const rp = (o as fabric.FabricObject & { rp?: { srcW?: number } }).rp;
+    let dpi: number | undefined;
+    if (rp?.srcW) dpi = Math.round(rp.srcW / ((o.getScaledWidth() / z.pxPerCm) / CM));
+    setSel({
+      type: o.type || "object",
+      wCm: +(o.getScaledWidth() / z.pxPerCm).toFixed(1),
+      hCm: +(o.getScaledHeight() / z.pxPerCm).toFixed(1),
+      rot: Math.round(o.angle || 0),
+      locked: !!o.lockMovementX,
+      dpi,
+    });
+  };
+
+  /* ---------- item actions ---------- */
+
+  const addText = () => {
+    const cv = cvRef.current!, z = zoneRect();
+    const t = new fabric.IText("Your text", {
+      left: z.left + z.w / 2, top: z.top + z.h / 2, originX: "center", originY: "center",
+      fontFamily: "Bitter", fontSize: z.pxPerCm * 3, fill: "#1b1b1f",
+    });
+    (t as fabric.FabricObject & { rp?: object }).rp = { kind: "text" };
+    cv.add(t); cv.setActiveObject(t); cv.renderAll();
+    setSheetOpen(true);
+  };
+
+  const addShape = (kind: "rect" | "circle" | "triangle") => {
+    const cv = cvRef.current!, z = zoneRect();
+    const size = z.pxPerCm * 8;
+    const opts = { left: z.left + z.w / 2, top: z.top + z.h / 2, originX: "center" as const, originY: "center" as const, fill: "#2563eb" };
+    const o = kind === "rect" ? new fabric.Rect({ ...opts, width: size, height: size * 0.7 })
+      : kind === "circle" ? new fabric.Circle({ ...opts, radius: size / 2 })
+      : new fabric.Triangle({ ...opts, width: size, height: size });
+    (o as fabric.FabricObject & { rp?: object }).rp = { kind: "shape" };
+    cv.add(o); cv.setActiveObject(o); cv.renderAll();
+    setSheetOpen(true);
+  };
+
+  const addClipart = (path: string) => {
+    const cv = cvRef.current!, z = zoneRect();
+    const p = new fabric.Path(path, {
+      left: z.left + z.w / 2, top: z.top + z.h / 2, originX: "center", originY: "center",
+      fill: "#1b1b1f", scaleX: z.pxPerCm / 12, scaleY: z.pxPerCm / 12,
+    });
+    (p as fabric.FabricObject & { rp?: object }).rp = { kind: "clipart" };
+    cv.add(p); cv.setActiveObject(p); cv.renderAll();
+    setSheetOpen(true);
+  };
+
+  const addTemplate = (i: number) => {
+    const cv = cvRef.current!, z = zoneRect();
+    const mk = (text: string, top: number, size: number, font: string, weight = "400") => {
+      const t = new fabric.IText(text, {
+        left: z.left + z.w / 2, top: z.top + top, originX: "center", originY: "center",
+        fontFamily: font, fontSize: z.pxPerCm * size, fontWeight: weight, fill: "#1b1b1f", textAlign: "center",
+      });
+      (t as fabric.FabricObject & { rp?: object }).rp = { kind: "text" };
+      cv.add(t);
+    };
+    if (i === 0) {
+      mk("YOUR BRAND", z.h * 0.32, 4.2, "Bitter", "700");
+      mk("est. 2026 · made in Nigeria", z.h * 0.45, 1.4, "Inter");
+      mk("Lagos · Abuja · Port Harcourt", z.h * 0.72, 1.6, "Inter");
+    } else {
+      mk("TEAM", z.h * 0.25, 2.2, "Inter", "700");
+      mk("NAME", z.h * 0.38, 5.5, "Bitter", "700");
+      mk("07", z.h * 0.6, 7, "Bitter", "700");
+    }
+    cv.renderAll();
+  };
+
+  const onUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!/^image\/(png|jpe?g|svg\+xml)$/.test(file.type))
+      return alert("PNG, JPG or SVG only.");
+    if (file.size > CHECKS.maxFileMb * 1024 * 1024)
+      return alert(`File is over ${CHECKS.maxFileMb} MB — try a smaller image.`);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const img = await fabric.FabricImage.fromURL(reader.result as string);
+      const cv = cvRef.current!, z = zoneRect();
+      const maxW = z.w * 0.7;
+      const s = Math.min(maxW / (img.width || maxW), (z.h * 0.6) / (img.height || maxW));
+      img.set({ left: z.left + z.w / 2, top: z.top + z.h / 2, originX: "center", originY: "center", scaleX: s, scaleY: s });
+      (img as fabric.FabricObject & { rp?: object }).rp = {
+        kind: "image", srcW: img.width, srcH: img.height,
+      };
+      cv.add(img); cv.setActiveObject(img); cv.renderAll();
+      setSheetOpen(true);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const modSel = (fn: (o: fabric.FabricObject) => void) => {
+    const o = cvRef.current?.getActiveObject();
+    if (!o) return;
+    fn(o); cvRef.current!.renderAll(); onCanvasChange();
+  };
+
+  const setProp = (p: Record<string, unknown>) => modSel((o) => o.set(p));
+
+  const centerH = () => modSel((o) => o.set({ left: zoneRect().left + zoneRect().w / 2 }));
+  const middleV = () => modSel((o) => o.set({ top: zoneRect().top + zoneRect().h / 2 }));
+  const fitArea = () => modSel((o) => {
+    const z = zoneRect(), m = CHECKS.safeMarginCm * z.pxPerCm;
+    const s = Math.min((z.w - m * 2) / (o.width || 1), (z.h - m * 2) / (o.height || 1));
+    o.set({ left: z.left + z.w / 2, top: z.top + z.h / 2, originX: "center", originY: "center", scaleX: s, scaleY: s });
+  });
+  const duplicate = () => {
+    const cv = cvRef.current!, o = cv.getActiveObject();
+    if (!o) return;
+    o.clone(["rp"]).then((c) => {
+      c.set({ left: (o.left || 0) + 20, top: (o.top || 0) + 20 });
+      cv.add(c); cv.setActiveObject(c); cv.renderAll();
+    });
+  };
+  const remove = () => {
+    const cv = cvRef.current!, o = cv.getActiveObject();
+    if (o) { cv.remove(o); cv.discardActiveObject(); cv.renderAll(); }
+  };
+  const toggleLock = () => modSel((o) => {
+    const l = !o.lockMovementX;
+    o.set({ lockMovementX: l, lockMovementY: l, lockScalingX: l, lockScalingY: l, lockRotation: l });
+  });
+  const order = (dir: "fwd" | "back") => modSel((o) => {
+    if (dir === "fwd") cvRef.current!.bringObjectForward(o);
+    else cvRef.current!.sendObjectBackwards(o);
+  });
+
+  const undo = () => {
+    const h = histRef.current;
+    if (!h.undo.length || !cvRef.current) return;
+    h.redo.push(serialize());
+    restore(h.undo.pop()!);
+    setHist({ undo: h.undo.length, redo: h.redo.length });
+  };
+  const redo = () => {
+    const h = histRef.current;
+    if (!h.redo.length || !cvRef.current) return;
+    h.undo.push(serialize());
+    restore(h.redo.pop()!);
+    setHist({ undo: h.undo.length, redo: h.redo.length });
+  };
+
+  const restore = async (json: string) => {
+    const cv = cvRef.current!;
+    restoringRef.current = true;
+    await cv.loadFromJSON(json);
+    cv.renderAll();
+    restoringRef.current = false;
+    runChecks(); updateSel();
+  };
+
+  /* ---------- side switching ---------- */
+
+  const switchSide = async (next: SideId) => {
+    if (next === sideId) return;
+    const cv = cvRef.current!;
+    sidesRef.current[sideId] = serialize();
+    histRef.current = { undo: [], redo: [] };
+    setHist({ undo: 0, redo: 0 });
+    setSideId(next);
+    restoringRef.current = true;
+    await cv.loadFromJSON(sidesRef.current[next] || '{"objects":[]}');
+    cv.renderAll();
+    restoringRef.current = false;
+    setTimeout(() => { runChecks(); reprice(); }, 30);
+  };
+
+  /* ---------- zoom / pan ---------- */
+
+  const applyZoom = (nz: number) => {
+    const cv = cvRef.current!, b = boardW();
+    nz = Math.max(0.5, Math.min(3, nz));
+    cv.zoomToPoint(new fabric.Point(b / 2, boardH() / 2), nz);
+    setZoom(nz);
+  };
+
+  /* ---------- canvas init ---------- */
+
+  useEffect(() => {
+    const cv = new fabric.Canvas(elRef.current!, {
+      preserveObjectStacking: true,
+      selection: true,
+      controlsAboveOverlay: true,
+    });
+    cvRef.current = cv;
+    cv.setDimensions({ width: boardRef.current!.clientWidth, height: boardRef.current!.clientHeight });
+
+    // restore saved design
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      if (saved?.sides) {
+        sidesRef.current = saved.sides;
+        if (saved.colorId) setColorId(saved.colorId);
+      }
+    } catch { /* ignore corrupt */ }
+
+    const load = async () => {
+      restoringRef.current = true;
+      await cv.loadFromJSON(sidesRef.current["front"] || '{"objects":[]}');
+      restoringRef.current = false;
+      cv.renderAll();
+      setTimeout(() => { runChecks(); reprice(); snapshot(); }, 50);
+    };
+    load();
+
+    const changed = () => onCanvasChange();
+    cv.on("object:added", changed);
+    cv.on("object:modified", changed);
+    cv.on("object:removed", changed);
+    cv.on("selection:created", updateSel);
+    cv.on("selection:updated", updateSel);
+    cv.on("selection:cleared", () => setSel(null));
+
+    // pan when zoomed
+    cv.on("mouse:down", (opt) => {
+      if (cv.getZoom() > 1 && !opt.target) {
+        panRef.current = { panning: true, x: (opt.e as MouseEvent).clientX, y: (opt.e as MouseEvent).clientY };
+        cv.selection = false;
+      }
+    });
+    cv.on("mouse:move", (opt) => {
+      const p = panRef.current;
+      if (!p.panning) return;
+      const e = opt.e as MouseEvent;
+      const vpt = cv.viewportTransform!;
+      vpt[4] += e.clientX - p.x; vpt[5] += e.clientY - p.y;
+      p.x = e.clientX; p.y = e.clientY;
+      cv.requestRenderAll();
+    });
+    cv.on("mouse:up", () => { panRef.current.panning = false; cv.selection = true; });
+
+    // keyboard: delete, arrows = 1mm, ctrl+arrows = 1cm
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
+      const o = cv.getActiveObject();
+      if ((e.key === "Delete" || e.key === "Backspace") && o) { remove(); e.preventDefault(); return; }
+      if (!o) return;
+      const step = (e.ctrlKey || e.metaKey ? 10 : 1) * (zoneRect().pxPerCm / 10); // mm or cm
+      const d: Record<string, [number, number]> = {
+        ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step],
+      };
+      if (d[e.key]) {
+        o.set({ left: (o.left || 0) + d[e.key][0], top: (o.top || 0) + d[e.key][1] });
+        o.setCoords(); cv.renderAll(); onCanvasChange(); e.preventDefault();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.shiftKey ? redo() : undo(); e.preventDefault(); }
+      if ((e.ctrlKey || e.metaKey) && e.key === "y") { redo(); e.preventDefault(); }
+    };
+    window.addEventListener("keydown", key);
+    const onResize = () => {
+      cv.setDimensions({ width: boardRef.current!.clientWidth, height: boardRef.current!.clientHeight });
+      cv.renderAll();
+    };
+    window.addEventListener("resize", onResize);
+    return () => { window.removeEventListener("keydown", key); window.removeEventListener("resize", onResize); cv.dispose(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ---------- derived ---------- */
+
+  const z = zoneRect();
+  const errors = checks.filter((c) => c.sev === "error").length;
+  const printedSides = SIDES.filter((s) => {
+    const j = s.id === sideId ? null : sidesRef.current[s.id];
+    // count current canvas for active side
+    const n = s.id === sideId
+      ? cvRef.current?.getObjects().length || 0
+      : j ? JSON.parse(j).objects?.length || 0 : 0;
+    return n > 0;
+  });
+  const selObj = cvRef.current?.getActiveObject();
+  const selIsText = selObj instanceof fabric.IText;
+  const selIsFill = !!selObj && itemFill(selObj) !== null;
+
+  const RAIL: { id: RailTab; label: string; icon: string }[] = [
+    { id: "uploads", label: "Uploads", icon: "↑" },
+    { id: "text", label: "Text", icon: "T" },
+    { id: "clipart", label: "Clipart", icon: "✦" },
+    { id: "shapes", label: "Shapes", icon: "▢" },
+    { id: "templates", label: "Templates", icon: "◫" },
+  ];
+
+  return (
+    <div className="dc-root">
+      {/* header */}
+      <div className="dc-head">
+        <div className="dc-head-prod">
+          <b>{product.name}</b>
+          <span className="dc-save-state">{savedAt ? `Saved ${savedAt}` : "Autosave on"}</span>
+        </div>
+        <div className="dc-swatches">
+          {colors.map((c) => (
+            <button key={c.id} className={`dc-sw ${(activeColor?.id === c.id) ? "on" : ""}`}
+              style={{ background: c.hex }} title={c.name} aria-label={c.name}
+              onClick={() => { setColorId(c.id); setTimeout(runChecks, 30); }} />
+          ))}
+        </div>
+        <div className="dc-head-actions">
+          <button className="dc-tool-btn" onClick={undo} disabled={!hist.undo} title="Undo">↶ Undo</button>
+          <button className="dc-tool-btn" onClick={redo} disabled={!hist.redo} title="Redo">↷ Redo</button>
+        </div>
+      </div>
+
+      <div className="dc-body">
+        {/* left rail */}
+        <div className="dc-rail">
+          {RAIL.map((t) => (
+            <button key={t.id} className={`dc-rail-btn ${rail === t.id ? "on" : ""}`}
+              onClick={() => { setRail(t.id); setSheetOpen(true); }}>
+              <span className="dc-rail-icon">{t.icon}</span>
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* centre */}
+        <div className="dc-centre">
+          <div className="dc-sidetabs">
+            {SIDES.map((s) => (
+              <button key={s.id} className={`dc-sidetab ${s.id === sideId ? "on" : ""}`}
+                onClick={() => switchSide(s.id)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="dc-toolbar">
+            <button className="dc-tool-btn" onClick={centerH}>Center</button>
+            <button className="dc-tool-btn" onClick={middleV}>Middle</button>
+            <button className="dc-tool-btn" onClick={fitArea}>Fit to area</button>
+            <span className="dc-toolbar-sep" />
+            <button className="dc-tool-btn" onClick={() => applyZoom(zoom - 0.25)}>−</button>
+            <span className="dc-zoom-val">{Math.round(zoom * 100)}%</span>
+            <button className="dc-tool-btn" onClick={() => applyZoom(zoom + 0.25)}>+</button>
+            <button className="dc-tool-btn" onClick={() => { applyZoom(1); cvRef.current!.setViewportTransform([1,0,0,1,0,0]); cvRef.current!.renderAll(); }}>Reset</button>
+            <button className="dc-tool-btn dc-preview-toggle" onClick={() => setPreview(!preview)}>
+              {preview ? "← Edit" : "Preview"}
+            </button>
+          </div>
+
+          <div className="dc-board" ref={boardRef} style={{ background: activeColor?.hex }}>
+            <img className="dc-mock" src={product.img} alt={product.name} draggable={false}
+              style={{ opacity: preview ? 1 : 0.92 }} />
+            <canvas ref={elRef} className="dc-canvas" />
+            {!preview && (
+              <>
+                <div className="dc-zone" style={{ left: z.left, top: z.top, width: z.w, height: z.h }}>
+                  <span className="dc-zone-label">Print area · {side.cmW}×{side.cmH} cm</span>
+                  <div className="dc-zone-safe" style={{ inset: CHECKS.safeMarginCm * z.pxPerCm }} />
+                </div>
+                {side.collar && (
+                  <div className="dc-collar" style={{ left: z.left + z.w * 0.32, top: z.top - z.pxPerCm * 3.4, width: z.w * 0.36, height: z.pxPerCm * 3.2 }}>
+                    <span>no print</span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* right panel / mobile sheet */}
+        <div className={`dc-panel ${sheetOpen ? "open" : ""}`}>
+          <button className="dc-sheet-close" onClick={() => setSheetOpen(false)}>×</button>
+          <div className="dc-panel-scroll">
+
+            {!sel && (
+              <div className="dc-panel-sec">
+                <h4>{RAIL.find((r) => r.id === rail)?.label}</h4>
+                {rail === "uploads" && (
+                  <div className="dc-upload">
+                    <label className="dc-upload-btn">
+                      ↑ Upload artwork
+                      <input type="file" accept="image/png,image/jpeg,image/svg+xml" hidden onChange={onUpload} />
+                    </label>
+                    <p className="dc-hint">PNG, JPG or SVG up to {CHECKS.maxFileMb} MB. High-res files print sharper — we’ll warn if it’s too small.</p>
+                  </div>
+                )}
+                {rail === "text" && (
+                  <>
+                    <button className="dc-add-btn" onClick={addText}>+ Add text</button>
+                    <p className="dc-hint">Then tap the text on the shirt to edit fonts, size and colour.</p>
+                  </>
+                )}
+                {rail === "clipart" && (
+                  <div className="dc-clipart-grid">
+                    {CLIPART.map((c) => (
+                      <button key={c.id} className="dc-clipart" title={c.name} onClick={() => addClipart(c.path)}>
+                        <svg viewBox="0 0 100 100"><path d={c.path} fill="currentColor" /></svg>
+                        <span>{c.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {rail === "shapes" && (
+                  <div className="dc-shapes-row">
+                    <button className="dc-shape-btn" onClick={() => addShape("rect")}>▭ Rectangle</button>
+                    <button className="dc-shape-btn" onClick={() => addShape("circle")}>● Circle</button>
+                    <button className="dc-shape-btn" onClick={() => addShape("triangle")}>▲ Triangle</button>
+                  </div>
+                )}
+                {rail === "templates" && (
+                  <div className="dc-templates">
+                    <button className="dc-template" onClick={() => addTemplate(0)}>
+                      <b>YOUR BRAND</b><small>est. 2026 · made in Nigeria</small>
+                    </button>
+                    <button className="dc-template" onClick={() => addTemplate(1)}>
+                      <small>TEAM</small><b>NAME 07</b>
+                    </button>
+                    <p className="dc-hint">Templates fill the print area with editable items.</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {sel && (
+              <div className="dc-panel-sec">
+                <h4>Selected · {sel.type.replace("i-", "")}</h4>
+                <p className="dc-sel-meta">
+                  {sel.wCm} × {sel.hCm} cm · {sel.rot}°
+                  {sel.dpi ? ` · ${sel.dpi} dpi` : ""}
+                </p>
+
+                {selIsText && (
+                  <>
+                    <label className="dc-field">
+                      <span>Text</span>
+                      <input type="text" defaultValue={(selObj as fabric.IText)?.text}
+                        onChange={(e) => setProp({ text: e.target.value })} />
+                    </label>
+                    <label className="dc-field">
+                      <span>Font</span>
+                      <select defaultValue={(selObj as fabric.IText)?.fontFamily}
+                        onChange={(e) => setProp({ fontFamily: e.target.value })}>
+                        {FONTS.map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
+                      </select>
+                    </label>
+                    <label className="dc-field">
+                      <span>Size</span>
+                      <input type="range" min={1} max={12} step={0.2}
+                        defaultValue={+(sel.hCm * 0.6).toFixed(1)}
+                        onChange={(e) => setProp({ fontSize: parseFloat(e.target.value) * zoneRect().pxPerCm })} />
+                    </label>
+                    <div className="dc-btn-row">
+                      <button className="dc-tool-btn" onClick={() => setProp({ fontWeight: (selObj as fabric.IText)?.fontWeight === "bold" ? "normal" : "bold" })}><b>B</b></button>
+                      <button className="dc-tool-btn" onClick={() => setProp({ fontStyle: (selObj as fabric.IText)?.fontStyle === "italic" ? "normal" : "italic" })}><i>I</i></button>
+                      <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "left" })}>⟸</button>
+                      <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "center" })}>⟷</button>
+                      <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "right" })}>⟹</button>
+                    </div>
+                    <label className="dc-field">
+                      <span>Letter spacing</span>
+                      <input type="range" min={-100} max={800} step={10} defaultValue={0}
+                        onChange={(e) => setProp({ charSpacing: +e.target.value })} />
+                    </label>
+                  </>
+                )}
+
+                {selIsFill && (
+                  <div className="dc-field">
+                    <span>Colour</span>
+                    <div className="dc-colour-row">
+                      {TEXT_COLOURS.map((c) => (
+                        <button key={c} className="dc-sw" style={{ background: c }} onClick={() => setProp({ fill: c })} />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <label className="dc-field">
+                  <span>Rotation</span>
+                  <input type="range" min={-180} max={180} step={15} value={sel.rot}
+                    onChange={(e) => setProp({ angle: +e.target.value })} />
+                </label>
+
+                <div className="dc-btn-grid">
+                  <button className="dc-tool-btn" onClick={duplicate}>Duplicate</button>
+                  <button className="dc-tool-btn" onClick={() => order("fwd")}>Bring fwd</button>
+                  <button className="dc-tool-btn" onClick={() => order("back")}>Send back</button>
+                  <button className="dc-tool-btn" onClick={toggleLock}>{sel.locked ? "Unlock" : "Lock"}</button>
+                  <button className="dc-tool-btn danger" onClick={remove}>Delete</button>
+                </div>
+                <button className="dc-tool-btn" style={{ marginTop: 8, width: "100%" }} onClick={() => cvRef.current?.discardActiveObject() || cvRef.current?.renderAll()}>Done</button>
+              </div>
+            )}
+
+            <div className="dc-panel-sec">
+              <h4>Print checks {checks.length ? <span className={`dc-check-count ${errors ? "err" : "warn"}`}>{checks.length}</span> : <span className="dc-check-ok">✓ all good</span>}</h4>
+              {checks.map((c, i) => (
+                <div key={i} className={`dc-check ${c.sev}`}>
+                  <span className="dc-check-icon">{c.sev === "error" ? "⛔" : "⚠"}</span>
+                  <p>{c.msg}</p>
+                  {c.item && <button className="dc-check-goto" onClick={() => { cvRef.current!.setActiveObject(c.item!); cvRef.current!.renderAll(); updateSel(); }}>Select</button>}
+                </div>
+              ))}
+              {!checks.length && <p className="dc-hint">Everything in the print area will print cleanly.</p>}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* footer */}
+      <div className="dc-foot">
+        <div className="dc-foot-info">
+          <b>₦{price.toLocaleString()}</b>
+          <span>est. · {printedSides.length ? printedSides.map((s) => s.label).join(", ") : "no prints yet"}</span>
+        </div>
+        <button className="dc-mobile-panel" onClick={() => setSheetOpen(true)}>Tools</button>
+        <button className="btn dc-continue" disabled={errors > 0}
+          title={errors ? "Fix the errors above to continue" : ""}>
+          {errors ? `Fix ${errors} error${errors > 1 ? "s" : ""} to continue` : "Continue →"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type ITextLike = fabric.FabricObject & { text?: string };
