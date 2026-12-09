@@ -1,25 +1,24 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "../supabase";
 import DesignCanvas, { type Mock } from "../canvas/DesignCanvas";
 
-const MOCKS: Record<string, Mock> = {
-  "Unisex Classic Tee": { name: "Unisex Classic Tee", img: "/photos/prod-tshirts.jpg" },
-  "Premium T-shirt": { name: "Premium T-shirt", img: "/photos/prod-sweat.jpg" },
-  "Face Caps": { name: "Face Caps", img: "/photos/hero-cap.jpg" },
-};
-const FALLBACK = MOCKS["Unisex Classic Tee"];
+const PRODUCTS: Mock[] = [
+  { name: "Unisex Classic Tee", img: "/photos/prod-tshirts.jpg", emoji: "👕" },
+  { name: "Premium T-shirt", img: "/photos/prod-sweat.jpg", emoji: "🧥" },
+  { name: "Face Caps", img: "/photos/hero-cap.jpg", emoji: "🧢" },
+];
 
 export default function Studio() {
   const nav = useNavigate();
-  const [mock, setMock] = useState<Mock>(FALLBACK);
+  const [initial, setInitial] = useState<string | undefined>();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
       if (!data.user) return nav("/login", { replace: true });
       const name = data.user.user_metadata?.first_product;
-      if (name && MOCKS[name]) setMock(MOCKS[name]);
+      if (name && PRODUCTS.some((p) => p.name === name)) setInitial(name);
       setReady(true);
     });
   }, [nav]);
@@ -28,14 +27,7 @@ export default function Studio() {
 
   return (
     <div className="studio studio-v2">
-      <header className="studio-top">
-        <Link className="wordmark" to="/">
-          <img src="/photos/logo-mark.svg" alt="" className="rmark" />
-          <span>eal Printing.ng</span>
-        </Link>
-        <span className="studio-top-tag">Design studio</span>
-      </header>
-      <DesignCanvas product={mock} />
+      <DesignCanvas products={PRODUCTS} initialName={initial} />
     </div>
   );
 }

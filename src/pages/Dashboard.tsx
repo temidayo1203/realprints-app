@@ -4,53 +4,76 @@ import { supabase } from "../supabase";
 
 const WHATSAPP = "https://wa.me/2348108385033";
 
-/* ------------------------------------------------------------------ */
-/* Icons — inline SVG, stroke style matches the design system          */
-/* ------------------------------------------------------------------ */
 const I = ({ d, c }: { d: string; c?: string }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d={d} />{c && <circle cx="12" cy={c} r="3" />}</svg>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} />{c && <circle cx="12" cy={c} r="2.6" />}
+  </svg>
 );
 const icons = {
-  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-  sparkle: "m12 3 1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z M19 16.5 20 19l-2.5 1-1-2.5z",
-  doc: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h7M9 17h5",
-  chat: "M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
-  upload: "M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
-  pin: "M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z",
-  invoice: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
-  msg: "M4 4h16v12H8l-4 4z",
-  gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1-2.8 2.8-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21h-4v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1L4.2 17l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3v-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8L4.2 7 7 4.2l.1.1a1.6 1.6 0 0 0 1.8.3 1.6 1.6 0 0 0 1-1.5V3h4v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1.1L19.8 7l-.1.1a1.6 1.6 0 0 0 1.5 1H21v4h-.2a1.6 1.6 0 0 0-1.4 1z",
-  clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 7v5l3 2",
-  truck: "M3 7h11v10H3zM14 10h4l3 3v4h-7zM7 18a2 2 0 1 0 0 .1zM17.5 18a2 2 0 1 0 0 .1z",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0",
+  chevD: "m6 9 6 6 6-6",
+  chevR: "m9 18 6-6-6-6",
+  tee: "M20.4 3.6 16 2a4 4 0 0 1-8 0L3.6 3.6a2 2 0 0 0-1.2 2.3L4 11l3-1v10h10V10l3 1 1.6-5.1a2 2 0 0 0-1.2-2.3z",
+  upload: "M12 16V4m0 0L7 9m5-5 5 5M4 20h16",
+  sparkle: "m12 3 1.9 4.6 4.6 1.9-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z",
+  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3",
+  reorder: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",
+  cart: "M2 3h3l2.6 12.4a2 2 0 0 0 2 1.6h8.7a2 2 0 0 0 2-1.6L22 7H6M9 21a1 1 0 1 0 0-.01M18 21a1 1 0 1 0 0-.01",
   card: "M2 5h20v14H2zM2 10h20M6 15h4",
-  check: "m5 12 5 5L20 7",
-  link: "M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2",
-  dl: "M12 3v12m0 0 4-4m-4 4-4-4M4 19h16",
-  eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z",
-  redo: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",
-  shield: "M12 3 4 6v6c0 5 3.4 8.5 8 9 4.6-.5 8-4 8-9V6zM9 12l2 2 4-4",
+  receipt: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
+  headset: "M3 12a9 9 0 0 1 18 0v5a2 2 0 0 1-2 2h-1v-7h2v2M3 12v5a2 2 0 0 0 2 2h1v-7H4v2",
+  pin: "M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z",
+  checkC: "M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4 12 14l-3-3",
+  sync: "M21 4v6h-6M3 20v-6h6M3.5 9a9 9 0 0 1 14.9-3.4L21 10M3 14l2.6 4.4A9 9 0 0 0 20.5 15",
+  truck: "M1 8h13v8H1zM14 11h4l4 4v1h-8z",
+  dots: "M5 12h.01M12 12h.01M19 12h.01",
+  cal: "M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  doc: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h7M9 17h5",
 };
 
 /* ------------------------------------------------------------------ */
-/* Types + placeholder order data — real orders feed in here later     */
+/* SAMPLE DATA — mirrors the approved dashboard design.                 */
+/* Replace with the orders/designs/activity APIs once they exist.       */
 /* ------------------------------------------------------------------ */
-interface Order {
-  id: string; title: string; status: "active" | "done"; pill: [string, string];
-  meta: string; details: string[]; price: string; eta: string;
-  steps: { label: string; state: "done" | "current" | "todo" }[];
-  actions: { label: string; icon: keyof typeof icons }[];
+type OrderStatus = "production" | "payment" | "delivered";
+interface OrderRow {
+  id: string; title: string; company: string;
+  delivery: string; city: string; printed: string;
+  price: string; status: OrderStatus;
 }
-const ORDERS: Order[] = []; // populated from the orders API once it exists
+const STATUS: Record<OrderStatus, [string, string]> = {
+  production: ["prod", "In production"],
+  payment: ["pay", "Awaiting payment"],
+  delivered: ["done", "Delivered"],
+};
+const ORDERS: OrderRow[] = [
+  { id: "#RP-2481", title: "50 × Premium cotton tees", company: "Studio Angle Ltd", delivery: "Fri, 6 Dec", city: "Lagos", printed: "28 Nov", price: "₦212,500", status: "production" },
+  { id: "#RP-2481", title: "50 × Premium cotton tees", company: "Studio Angle Ltd", delivery: "Fri, 6 Dec", city: "Lagos", printed: "28 Nov", price: "₦212,500", status: "payment" },
+  { id: "#RP-2481", title: "50 × Premium cotton tees", company: "Studio Angle Ltd", delivery: "Fri, 6 Dec", city: "Lagos", printed: "28 Nov", price: "₦212,500", status: "delivered" },
+  { id: "#RP-2481", title: "50 × Premium cotton tees", company: "Studio Angle Ltd", delivery: "Fri, 6 Dec", city: "Lagos", printed: "28 Nov", price: "₦212,500", status: "payment" },
+  { id: "#RP-2481", title: "50 × Premium cotton tees", company: "Studio Angle Ltd", delivery: "Fri, 6 Dec", city: "Lagos", printed: "28 Nov", price: "₦212,500", status: "delivered" },
+];
+const DESIGNS = [
+  { name: "Dream bigger", age: "2 days" },
+  { name: "Dream bigger", age: "2 days" },
+  { name: "Dream bigger", age: "2 days" },
+];
+const ACTIVITIES = [
+  { icon: "checkC", tint: "green", text: "Artwork proof ready for your tote bag order #RP-2476.", time: "Today, 9:42 AM" },
+  { icon: "truck", tint: "blue", text: "Order #RP-2459 was out for delivery to Port Harcourt.", time: "Yesterday, 4:18 PM" },
+];
+const TABS = ["Overview", "Orders", "Quotes", "Designs", "Template", "Help"];
 
 export default function Dashboard() {
   const nav = useNavigate();
   const [user, setUser] = useState<{ name: string; email: string } | null>(null);
   const [toast, setToast] = useState("");
-  const [quoteOpen, setQuoteOpen] = useState(false);
-  const [files, setFiles] = useState<{ name: string; size: string }[]>([]);
   const [tab, setTab] = useState<"all" | "active" | "done">("all");
+  const [brief, setBrief] = useState("200 hoodies, front and back print, delivered to Lagos");
+  const [menu, setMenu] = useState(false);
   const toastT = useRef<ReturnType<typeof setTimeout>>(undefined);
   const fileRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -61,6 +84,13 @@ export default function Dashboard() {
       setUser({ name: name.replace(/(^|\s)\w/g, (m: string) => m.toUpperCase()), email: data.user.email || "" });
     });
   }, [nav]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [menu]);
 
   const say = (msg: string) => {
     setToast(msg);
@@ -73,266 +103,229 @@ export default function Dashboard() {
   const initials = user.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const hasOrders = ORDERS.length > 0;
-  const active = ORDERS.filter((o) => o.status === "active");
-  const shown = ORDERS.filter((o) => tab === "all" || (tab === "active" ? o.status === "active" : o.status === "done"));
 
-  const NavItem = ({ icon, label, to, count, on }: { icon: string; label: string; to?: string; count?: string; on?: boolean }) => (
-    to ? (
-      <Link className={on ? "active" : ""} to={to}><I d={icon} />{label}{count && <span className="count">{count}</span>}</Link>
-    ) : (
-      <a onClick={() => say(`${label} is coming soon`)}><I d={icon} />{label}{count && <span className="count">{count}</span>}</a>
-    )
-  );
+  const active = ORDERS.filter((o) => o.status !== "delivered");
+  const awaiting = ORDERS.filter((o) => o.status === "payment");
+  const done = ORDERS.filter((o) => o.status === "delivered");
+  const shown = ORDERS.filter((o) => tab === "all" || (tab === "active" ? o.status !== "delivered" : o.status === "delivered"));
+  const lastOrder = ORDERS[0];
+
+  const stats = [
+    { icon: icons.sync, tint: "", label: "Active orders", val: String(active.length).padStart(2, "0"), foot: "2 in production · 2 in transit" },
+    { icon: icons.card, tint: "", label: "Awaiting Payment", val: String(awaiting.length).padStart(2, "0"), foot: awaiting.length ? "Artwork proof needs your OK" : "Nothing needs your OK" },
+    { icon: icons.checkC, tint: "", label: "Completed orders", val: String(done.length).padStart(2, "0"), foot: done.length ? `Due on order ${done[0].id}` : "No completed orders yet" },
+    { icon: icons.truck, tint: "green", label: "Delivered this year", val: "17", foot: <><span className="up">↑12%</span> vs. last year</> },
+  ];
+
+  const quickActions: [string, string, () => void][] = [
+    ["New Order", icons.cart, () => nav("/studio")],
+    ["Upload Design", icons.upload, () => fileRef.current?.click()],
+    ["Make Payment", icons.card, () => say("Payments are coming once orders go live")],
+    ["View Receipts", icons.receipt, () => say("Receipts are coming soon")],
+    ["Contact Support", icons.headset, () => window.open(WHATSAPP, "_blank")],
+    ["Manage address", icons.pin, () => say("Address book is coming soon")],
+  ];
 
   return (
     <div className="portal">
-      {/* ---------- sidebar ---------- */}
-      <aside className="p-side">
-        <Link className="p-brand" to="/dashboard">
-          <span className="p-mark">R</span>
-          <span>Real Printing<small>customer portal</small></span>
-        </Link>
-        <div className="p-nav-label">{hasOrders ? "Workspace" : "Getting started"}</div>
-        <nav className="p-nav">
-          <NavItem icon={icons.grid} label="Overview" to="/dashboard" on />
-          <NavItem icon={icons.sparkle} label="Design studio" to="/studio" count="NEW" />
-          <NavItem icon={icons.doc} label="My orders" count={String(ORDERS.length)} />
-          <NavItem icon={icons.chat} label="Quotes" count="0" />
-          <NavItem icon={icons.upload} label="Artwork files" />
-          {hasOrders && <NavItem icon={icons.pin} label="Addresses" />}
-          {hasOrders && <NavItem icon={icons.invoice} label="Invoices" />}
-        </nav>
-        <div className="p-nav-label" style={{ marginTop: 24 }}>{hasOrders ? "Account" : "Support"}</div>
-        <nav className="p-nav">
-          {hasOrders && <NavItem icon={icons.msg} label="Messages" />}
-          {hasOrders && <NavItem icon={icons.gear} label="Settings" />}
-          {!hasOrders && (
-            <>
-              <a href={WHATSAPP} target="_blank" rel="noreferrer"><I d={icons.chat} />Contact us</a>
-              <a onClick={() => { supabase.auth.signOut(); nav("/login"); }}><I d={icons.gear} />Sign out</a>
-            </>
-          )}
-        </nav>
-        <div className="p-side-foot">
-          <div className="p-help">
-            <strong>{hasOrders ? "Need a hand with an order?" : "New here?"}</strong>
-            <p>{hasOrders ? "Our print team replies in minutes, Mon–Sat." : "A real person answers every chat, Mon–Sat."}</p>
-            <a href={WHATSAPP} target="_blank" rel="noreferrer">Chat with us →</a>
-          </div>
-          <div className="p-user">
-            <div className="p-avatar">{initials}</div>
-            <div><strong>{user.name}</strong><span>{user.email}</span></div>
+      {/* ---------- header ---------- */}
+      <header className="p-head">
+        <div className="p-head-row">
+          <Link className="wordmark" to="/dashboard">
+            <img src="/photos/logo-mark.svg" alt="" className="rmark" />
+            <span>eal Printing.ng</span>
+          </Link>
+          <div className="p-head-right" ref={menuRef}>
+            <button className="p-icon-btn" onClick={() => say("No new notifications")} aria-label="Notifications"><I d={icons.bell} /></button>
+            <button className="p-user-chip" onClick={() => setMenu((m) => !m)}>
+              <span className="p-avatar">{initials}</span>
+              <span className="p-user-name">{user.name}</span>
+              <I d={icons.chevD} />
+            </button>
+            {menu && (
+              <div className="p-menu">
+                <a onClick={() => { supabase.auth.signOut(); nav("/login"); }}>Sign out</a>
+              </div>
+            )}
           </div>
         </div>
-      </aside>
+        <nav className="p-nav">
+          {TABS.map((t, i) => (
+            <a key={t} className={i === 0 ? "active" : ""} onClick={i === 0 ? undefined : () => say(`${t} is coming soon`)}>{t}</a>
+          ))}
+        </nav>
+      </header>
 
-      {/* ---------- main ---------- */}
-      <div className="p-main">
-        <header className="p-top">
+      <main className="p-body">
+        <div className="p-greet">
+          <h1>{greet}, {first}</h1>
+          <p>Track your orders, manage your designs, and reorder in seconds.</p>
+        </div>
+
+        {/* ---------- action cards ---------- */}
+        <section className="p-actions">
+          <div className="p-act p-act-hi">
+            <div className="p-act-head"><h3>Start designing</h3><I d={icons.chevR} /></div>
+            <p>Pick a product and design it on our canvas.</p>
+            <div className="p-act-in">
+              <div className="p-act-row">
+                <span className="p-tee-ico"><I d={icons.tee} /></span>
+                <div><b>Premium cotton tee</b><span>Add your logo, text or artwork</span></div>
+              </div>
+              <div className="p-act-btns">
+                <Link className="p-btn p-btn-primary" to="/studio">Start designing</Link>
+                <button className="p-btn p-btn-white" onClick={() => fileRef.current?.click()}>Upload design</button>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-act">
+            <div className="p-act-head"><h3>Reorder in seconds</h3><I d={icons.chevR} /></div>
+            <p>Repeat a past batch with the same design.</p>
+            <div className="p-act-in">
+              {lastOrder ? (
+                <>
+                  <div className="p-act-row">
+                    <span className="p-tee-ico"><I d={icons.tee} /></span>
+                    <div><b>{lastOrder.title}</b><span>{lastOrder.company} - Delivered</span></div>
+                  </div>
+                  <div className="p-act-btns p-act-split">
+                    <b className="p-act-price">{lastOrder.price}</b>
+                    <a className="p-btn p-btn-white" target="_blank" rel="noreferrer"
+                      href={`${WHATSAPP}?text=${encodeURIComponent(`Hi! I'd like to reorder ${lastOrder.title} (${lastOrder.id})`)}`}>
+                      <I d={icons.reorder} />Reorder
+                    </a>
+                  </div>
+                </>
+              ) : (
+                <div className="p-act-empty">Your last order will appear here for one-click reorder.</div>
+              )}
+            </div>
+          </div>
+
+          <div className="p-act">
+            <div className="p-act-head"><h3>Get an instant quote</h3><I d={icons.chevR} /></div>
+            <p>Describe your job and see a price in naira.</p>
+            <div className="p-act-in">
+              <label className="p-act-label">Describe your job</label>
+              <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={2} />
+              <div className="p-act-btns p-act-right">
+                <a className="p-btn p-btn-dark" target="_blank" rel="noreferrer"
+                  href={`${WHATSAPP}?text=${encodeURIComponent(`Quote request: ${brief}`)}`}>
+                  <I d={icons.sparkle} />Get quote
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ---------- stats ---------- */}
+        <section className="p-stats">
+          {stats.map((s) => (
+            <div className="p-stat" key={s.label}>
+              <div className="p-stat-top">
+                <span className={`p-stat-ico ${s.tint}`}><I d={s.icon} c={s.icon === icons.pin ? "10" : undefined} /></span>
+                <span className="p-stat-label">{s.label}</span>
+              </div>
+              <b>{s.val}</b>
+              <span className="p-stat-foot">{s.foot}</span>
+            </div>
+          ))}
+        </section>
+
+        {/* ---------- main columns ---------- */}
+        <div className="p-cols">
           <div>
-            <h1>{hasOrders ? "Overview" : "Welcome"}</h1>
-            <div className="p-crumb">{hasOrders ? `${greet}, ${first}` : "Your print desk is ready 👋"}</div>
+            <section className="p-card">
+              <div className="p-card-head">
+                <h3>Active Orders</h3>
+                <div className="p-tabs">
+                  {([["all", "All"], ["active", "In progress"], ["done", "Completed"]] as const).map(([k, l]) => (
+                    <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{l}</button>
+                  ))}
+                </div>
+              </div>
+              {shown.map((o, i) => (
+                <div className="p-orow" key={i}>
+                  <span className="p-othumb">DREAM<br />BIGGER</span>
+                  <div className="p-ometa">
+                    <div className="p-orow-top">
+                      <b>{o.title}</b>
+                      <span className={`p-pill ${STATUS[o.status][0]}`}>{STATUS[o.status][1]}</span>
+                    </div>
+                    <span className="p-osub">Order {o.id} · {o.company}</span>
+                    <div className="p-orow-foot">
+                      <span><I d={icons.truck} />Delivery {o.delivery} · {o.city}</span>
+                      <span><I d={icons.doc} />Printed {o.printed}</span>
+                    </div>
+                  </div>
+                  <div className="p-orow-right">
+                    <b>{o.price}</b>
+                    <button className="p-ellipsis" onClick={() => say("Order actions are coming soon")}><I d={icons.dots} /></button>
+                  </div>
+                </div>
+              ))}
+              {!shown.length && <div className="p-empty">{ORDERS.length ? "No orders match this filter" : "No orders yet — your print jobs will appear here."}</div>}
+              <button className="p-viewall" onClick={() => say("Full orders page is coming soon")}>View all orders</button>
+            </section>
+
+            <section className="p-card">
+              <div className="p-card-head">
+                <h3>Recent Activities</h3>
+                <div className="p-search"><I d={icons.search} /><input placeholder="Search" /></div>
+              </div>
+              {ACTIVITIES.map((a, i) => (
+                <div className="p-acts-row" key={i}>
+                  <span className={`p-acts-ico ${a.tint}`}><I d={icons[a.icon as keyof typeof icons]} /></span>
+                  <div><p>{a.text}</p><span>{a.time}</span></div>
+                </div>
+              ))}
+            </section>
           </div>
-          {!hasOrders && <span className="p-badge">New account</span>}
-          <div className="p-avatar p-top-avatar">{initials}</div>
-        </header>
 
-        <div className="p-content">
-          {/* hero */}
-          <section className="p-hero">
-            <div>
-              <div className="p-kicker"><i />{hasOrders ? "Your print desk" : "Let's get your first print live"}</div>
-              <h2>You dream it.<br />We print it.</h2>
-              <p>Design your item right in the browser, or just describe your idea and our designers will make it print-ready. We'll handle the printing, packing and delivery.</p>
-            </div>
-            <div className="p-hero-actions">
-              <Link className="p-btn p-btn-primary" to="/studio"><I d={icons.sparkle} />{hasOrders ? "Design it yourself" : "Start designing"}</Link>
-              <button className="p-btn p-btn-white" onClick={() => setQuoteOpen(true)}><I d={icons.chat} />Let us design it</button>
-            </div>
-          </section>
-
-          {!hasOrders && (
-            <>
-              {/* setup checklist */}
-              <section className="p-card">
-                <div className="p-card-head">
-                  <div><h3>Your setup checklist</h3><p>Four small steps to your first delivery</p></div>
-                  <span className="p-soft">1 of 4 done</span>
-                </div>
-                <div className="p-checklist">
-                  <div className="p-prog-top"><span>Getting started</span><b>25%</b></div>
-                  <div className="p-prog"><i /></div>
-                  <div className="p-step done"><div className="p-step-num">✓</div><div className="p-step-body"><h4>Create your account <span className="p-tag">Done</span></h4><p>You're in. Your orders, artwork and invoices now live here.</p></div></div>
-                  <div className="p-step current"><div className="p-step-num">2</div><div className="p-step-body"><h4>Make or upload your design</h4><p>Use the design studio, pick a template, or send us your artwork.</p><Link to="/studio">Open design studio →</Link></div></div>
-                  <div className="p-step"><div className="p-step-num">3</div><div className="p-step-body"><h4>Get your quote</h4><p>Tell us quantity, size and delivery city. We reply in minutes.</p></div></div>
-                  <div className="p-step"><div className="p-step-num">4</div><div className="p-step-body"><h4>Approve &amp; track your order</h4><p>Approve the proof, then watch it move from press to doorstep.</p></div></div>
-                </div>
-              </section>
-
-              <div className="p-grid">
-                <div className="p-stack">
-                  <section className="p-card">
-                    <div className="p-card-head"><div><h3>Start from a template</h3><p>Pick a product — then make it yours in the studio</p></div><Link className="p-link" to="/studio">See all →</Link></div>
-                    <div className="p-templates">
-                      {[
-                        ["👕", "T-shirt", "From ₦4,250", "#e3edff"],
-                        ["👜", "Tote bag", "From ₦1,800", "#fff3dd"],
-                        ["🧥", "Hoodie", "From ₦8,000", "#e9f1ff"],
-                        ["🧢", "Cap", "From ₦3,700", "#f0f0ec"],
-                      ].map(([e, n, p, bg]) => (
-                        <div className="p-template" key={n}>
-                          <div className="p-template-art" style={{ background: bg }}>{e}</div>
-                          <strong>{n}</strong><span>{p}</span>
-                          <button onClick={() => nav("/studio")}>Use template</button>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-
-                  <section className="p-card">
-                    <div className="p-card-head"><div><h3>My orders</h3><p>Your print jobs will appear here</p></div></div>
-                    <div className="p-empty">
-                      <div className="p-empty-art"><I d={icons.doc} /></div>
-                      <h4>Nothing here yet</h4>
-                      <p>Once you place your first order, you can track printing, delivery and invoices from this page.</p>
-                      <Link className="p-btn p-btn-ghost" to="/studio">Create your first design</Link>
-                    </div>
-                  </section>
-
-                  <section className="p-card">
-                    <div className="p-card-head"><div><h3>How it works</h3><p>From upload to doorstep</p></div></div>
-                    <div className="p-how">
-                      <div className="p-how-row"><div className="p-how-num">1</div><div><p><b>Design or upload</b><span>Create in the studio, or send us a PDF/PNG.</span></p></div></div>
-                      <div className="p-how-row"><div className="p-how-num">2</div><div><p><b>Approve your proof</b><span>We check the file and show you a preview.</span></p></div></div>
-                      <div className="p-how-row"><div className="p-how-num">3</div><div><p><b>We print &amp; deliver</b><span>Quality checked, packed and shipped with tracking.</span></p></div></div>
-                    </div>
-                  </section>
-                </div>
-
-                <div className="p-stack">
-                  <section className="p-card p-promo">
-                    <div className="p-kicker2">Design service</div>
-                    <h3>Not a designer?</h3>
-                    <p>Neither are most of our best customers. Describe the idea — we'll mock it up and make it print-ready.</p>
-                    <button className="p-btn p-btn-primary" onClick={() => setQuoteOpen(true)}>Let us design it →</button>
-                  </section>
-
-                  <section className="p-card">
-                    <div className="p-card-head"><div><h3>Artwork files</h3><p>Upload or manage your print files</p></div></div>
-                    <div className="p-card-body">
-                      <div className="p-drop" onClick={() => fileRef.current?.click()}>
-                        <div className="p-drop-ico"><I d={icons.upload} /></div>
-                        <strong>Drop your artwork here</strong><span>PDF, PNG, AI or ZIP · max 20 MB</span>
-                        <input ref={fileRef} type="file" hidden multiple onChange={(e) => {
-                          const fs = [...(e.target.files || [])].map((f) => ({ name: f.name, size: (f.size / 1048576).toFixed(1) + " MB" }));
-                          setFiles((x) => [...x, ...fs]); say(`${fs.length} file${fs.length > 1 ? "s" : ""} added to artwork files`);
-                          e.target.value = "";
-                        }} />
-                      </div>
-                      <div className="p-file-list">
-                        {files.map((f, i) => <div className="p-file" key={i}><I d={icons.doc} /><b>{f.name}</b><span>{f.size}</span></div>)}
-                      </div>
-                    </div>
-                  </section>
-
-                  <section className="p-card">
-                    <div className="p-card-head"><div><h3>Good to know</h3></div></div>
-                    <div className="p-info"><div className="p-info-ico"><I d={icons.check} /></div><div><strong>No minimum orders</strong><span>Print one item or a thousand — same care.</span></div></div>
-                    <div className="p-info"><div className="p-info-ico"><I d={icons.truck} /></div><div><strong>3–5 business days</strong><span>Most orders arrive within the week, nationwide.</span></div></div>
-                    <div className="p-info"><div className="p-info-ico"><I d={icons.shield} /></div><div><strong>Print-ready check</strong><span>We catch resolution and bleed issues for free.</span></div></div>
-                  </section>
-                </div>
+          <div>
+            <section className="p-card">
+              <div className="p-card-head"><h3>Recent designs</h3><a onClick={() => say("Designs library is coming soon")}>View all →</a></div>
+              <div className="p-designs">
+                {DESIGNS.map((d, i) => (
+                  <div className="p-design" key={i}>
+                    <span className="p-dthumb">DREAM<br />BIGGER</span>
+                    <div className="p-dmeta"><b>{d.name}</b><span>{d.age}</span></div>
+                    <button onClick={() => nav("/studio")}>Reuse</button>
+                  </div>
+                ))}
               </div>
-            </>
-          )}
+            </section>
 
-          {hasOrders && (
-            <>
-              {/* stats */}
-              <section className="p-stats">
-                <div className="p-stat"><div className="p-stat-top"><span className="p-stat-label">Active orders</span><span className="p-stat-ico lime"><I d={icons.doc} /></span></div><div className="p-stat-val">{String(active.length).padStart(2, "0")}</div><div className="p-stat-foot">in progress now</div></div>
-                <div className="p-stat"><div className="p-stat-top"><span className="p-stat-label">Awaiting approval</span><span className="p-stat-ico amber"><I d={icons.clock} /></span></div><div className="p-stat-val">00</div><div className="p-stat-foot">Nothing needs your OK</div></div>
-                <div className="p-stat"><div className="p-stat-top"><span className="p-stat-label">Delivered this year</span><span className="p-stat-ico blue"><I d={icons.truck} /></span></div><div className="p-stat-val">{String(ORDERS.filter((o) => o.status === "done").length).padStart(2, "0")}</div><div className="p-stat-foot">completed orders</div></div>
-                <div className="p-stat"><div className="p-stat-top"><span className="p-stat-label">Outstanding balance</span><span className="p-stat-ico green"><I d={icons.card} /></span></div><div className="p-stat-val">₦0</div><div className="p-stat-foot">Nothing due</div></div>
-              </section>
-
-              <div className="p-grid">
-                <div className="p-stack">
-                  <section className="p-card">
-                    <div className="p-card-head">
-                      <div><h3>My orders</h3><p>Live status of your recent print jobs</p></div>
-                      <div className="p-tabs">
-                        {(["all", "active", "done"] as const).map((t) => (
-                          <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
-                            {t === "all" ? "All" : t === "active" ? "In progress" : "Completed"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="p-orders">
-                      {shown.map((o) => (
-                        <article className="p-order" key={o.id}>
-                          <div className="p-order-head">
-                            <div className="p-order-meta">
-                              <h4>{o.title} <span className={`p-pill ${o.pill[0]}`}>{o.pill[1]}</span></h4>
-                              <div className="p-order-id">{o.id} · {o.meta}</div>
-                              <div className="p-order-detail">{o.details.map((d, i) => <span key={i}>{d}</span>)}</div>
-                            </div>
-                            <div className="p-order-right"><div className="p-price">{o.price}</div><div className="p-eta">{o.eta}</div></div>
-                          </div>
-                          <div className="p-progress">
-                            {o.steps.map((s, i) => (
-                              <div className="p-pstep" key={i}>
-                                <div className="p-pstep-wrap"><div className={`p-dot ${s.state}`} /><span>{s.label}</span></div>
-                                {i < o.steps.length - 1 && <div className={`p-line ${o.steps[i + 1].state !== "todo" ? "done" : ""}`} />}
-                              </div>
-                            ))}
-                          </div>
-                          <div className="p-order-actions">
-                            {o.actions.map((a, i) => <button className="p-mini" key={i} onClick={() => say(`${a.label} — coming once orders are live`)}><I d={icons[a.icon]} />{a.label}</button>)}
-                          </div>
-                        </article>
-                      ))}
-                      {!shown.length && <div className="p-empty"><h4>No orders match</h4></div>}
-                    </div>
-                  </section>
-                </div>
-
-                <div className="p-stack">
-                  <section className="p-card p-promo">
-                    <div className="p-kicker2">Design service</div>
-                    <h3>No design? No problem.</h3>
-                    <p>Tell us the idea — our designers will mock it up, refine it and get it print-ready in minutes.</p>
-                    <button className="p-btn p-btn-primary" onClick={() => setQuoteOpen(true)}>Let us design it →</button>
-                  </section>
-                </div>
+            <section className="p-card">
+              <div className="p-card-head"><h3>Quick actions</h3></div>
+              <div className="p-quick">
+                {quickActions.map(([label, ic, fn]) => (
+                  <button key={label} onClick={fn}><I d={ic} c={ic === icons.pin ? "10" : undefined} />{label}</button>
+                ))}
               </div>
-            </>
-          )}
-        </div>
-      </div>
+            </section>
 
-      {/* ---------- quote modal ---------- */}
-      {quoteOpen && (
-        <div className="p-overlay" onClick={(e) => e.target === e.currentTarget && setQuoteOpen(false)}>
-          <div className="p-modal">
-            <div className="p-modal-head"><h3>Let us design it — tell us your idea</h3><button className="p-close" onClick={() => setQuoteOpen(false)}>✕</button></div>
-            <div className="p-modal-body">
-              <p style={{ fontSize: 12.5, color: "#77776f", lineHeight: 1.6 }}>Describe what you want — product, quantity, colours, deadline — and our designers will take it from there.</p>
-              <a className="p-btn p-btn-primary" style={{ width: "100%", justifyContent: "center", marginTop: 16 }}
-                href={`${WHATSAPP}?text=${encodeURIComponent("Hi Real Printing! I'd like your designers to help me with a print idea: ")}`}
-                target="_blank" rel="noreferrer">
-                Continue on WhatsApp →
+            <section className="p-tip">
+              <h4>Pro Tip</h4>
+              <p>Reorder your order with one click.</p>
+              <a className="p-btn p-btn-white" target="_blank" rel="noreferrer"
+                href={`${WHATSAPP}?text=${encodeURIComponent(`Hi! I'd like to reorder my last order${lastOrder ? ` (${lastOrder.id})` : ""}`)}`}>
+                Reorder Now
               </a>
-              <p style={{ fontSize: 11, color: "#9a9a92", marginTop: 10, textAlign: "center" }}>Replies in minutes, Mon–Sat.</p>
-            </div>
+            </section>
           </div>
         </div>
-      )}
+      </main>
+
+      <input ref={fileRef} type="file" hidden multiple accept="image/*,.pdf,.svg,.ai,.zip" onChange={(e) => {
+        const n = e.target.files?.length || 0;
+        if (n) say(`${n} file${n > 1 ? "s" : ""} added to artwork files`);
+        e.target.value = "";
+      }} />
 
       {/* toast */}
-      <div className={`p-toast ${toast ? "show" : ""}`}><I d={icons.check} /><span>{toast}</span></div>
+      <div className={`p-toast ${toast ? "show" : ""}`}><I d={icons.checkC} /><span>{toast}</span></div>
     </div>
   );
 }

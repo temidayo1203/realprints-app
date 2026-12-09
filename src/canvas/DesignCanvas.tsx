@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { Link } from "react-router-dom";
 import * as fabric from "fabric";
 import {
   SIDES, CHECKS, PRICING, PRODUCT_COLORS, FONTS, TEXT_COLOURS, CLIPART, STORAGE_KEY,
   type SideId, type SideDef,
 } from "./config";
 
-export interface Mock { name: string; img: string }
+export interface Mock { name: string; img: string; emoji?: string }
 
-type RailTab = "uploads" | "text" | "clipart" | "shapes" | "templates";
 type CheckSev = "error" | "warning";
 interface CheckResult { sev: CheckSev; msg: string; item?: fabric.FabricObject }
 interface SelInfo { type: string; wCm: number; hCm: number; rot: number; locked: boolean; dpi?: number }
 
 const CM = 2.54; // inches per cm — the single conversion constant
 
-export default function DesignCanvas({ product }: { product: Mock }) {
+export default function DesignCanvas({ products, initialName }: { products: Mock[]; initialName?: string }) {
+  const [product, setProduct] = useState<Mock>(
+    products.find((p) => p.name === initialName) || products[0]
+  );
   const boardRef = useRef<HTMLDivElement>(null);
   const elRef = useRef<HTMLCanvasElement>(null);
   const cvRef = useRef<fabric.Canvas | null>(null);
@@ -26,7 +29,6 @@ export default function DesignCanvas({ product }: { product: Mock }) {
 
   const [sideId, setSideId] = useState<SideId>("front");
   const [colorId, setColorId] = useState("");
-  const [rail, setRail] = useState<RailTab>("text");
   const [sel, setSel] = useState<SelInfo | null>(null);
   const [checks, setChecks] = useState<CheckResult[]>([]);
   const [zoom, setZoom] = useState(1);
@@ -35,6 +37,7 @@ export default function DesignCanvas({ product }: { product: Mock }) {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [price, setPrice] = useState(PRICING.base);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [layers, setLayers] = useState<fabric.FabricObject[]>([]);
 
   const side: SideDef = SIDES.find((s) => s.id === sideId)!;
   const colors = PRODUCT_COLORS[product.name] || PRODUCT_COLORS["Unisex Classic Tee"];
@@ -173,8 +176,10 @@ export default function DesignCanvas({ product }: { product: Mock }) {
     }, 900);
   }, [sideId, product.name, activeColor]);
 
+  const updateLayers = () => setLayers([...(cvRef.current?.getObjects() || [])].reverse());
+
   const onCanvasChange = useCallback(() => {
-    snapshot(); runChecks(); reprice(); autosave(); updateSel();
+    snapshot(); runChecks(); reprice(); autosave(); updateSel(); updateLayers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runChecks, reprice, autosave, snapshot]);
 
@@ -336,7 +341,7 @@ export default function DesignCanvas({ product }: { product: Mock }) {
     await cv.loadFromJSON(json);
     cv.renderAll();
     restoringRef.current = false;
-    runChecks(); updateSel();
+    runChecks(); updateSel(); updateLayers();
   };
 
   /* ---------- side switching ---------- */
@@ -461,60 +466,153 @@ export default function DesignCanvas({ product }: { product: Mock }) {
   const selObj = cvRef.current?.getActiveObject();
   const selIsText = selObj instanceof fabric.IText;
   const selIsFill = !!selObj && itemFill(selObj) !== null;
+  const layerName = (o: fabric.FabricObject) => {
+    const t = (o as ITextLike).text;
+    if (t) return t.slice(0, 22);
+    const rp = (o as fabric.FabricObject & { rp?: { kind?: string } }).rp;
+    if (rp?.kind === "image") return "Artwork";
+    if (rp?.kind === "clipart") return "Clipart";
+    return o.type === "i-text" ? "Text" : (o.type || "Item").replace(/^./, (c) => c.toUpperCase());
+  };
+  const pickLayer = (o: fabric.FabricObject) => {
+    cvRef.current!.setActiveObject(o); cvRef.current!.renderAll(); updateSel(); setSheetOpen(true);
+  };
+  const deleteLayer = (o: fabric.FabricObject) => {
+    cvRef.current!.remove(o); cvRef.current!.discardActiveObject(); cvRef.current!.renderAll();
+  };
+  const switchProduct = (p: Mock) => { setProduct(p); setTimeout(() => { runChecks(); reprice(); autosave(); }, 30); };
 
-  const RAIL: { id: RailTab; label: string; icon: string }[] = [
-    { id: "uploads", label: "Uploads", icon: "↑" },
-    { id: "text", label: "Text", icon: "T" },
-    { id: "clipart", label: "Clipart", icon: "✦" },
-    { id: "shapes", label: "Shapes", icon: "▢" },
-    { id: "templates", label: "Templates", icon: "◫" },
-  ];
+  const toolButtons = (
+    <>
+      <button className="dc-tool" onClick={addText}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M12 6v14M8 20h8" /></svg>Add text
+      </button>
+      <label className="dc-tool">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>Upload artwork
+        <input type="file" accept="image/png,image/jpeg,image/svg+xml" hidden onChange={onUpload} />
+      </label>
+      <button className="dc-tool" onClick={() => addShape("circle")}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="7" /></svg>Add shape
+      </button>
+    </>
+  );
 
   return (
     <div className="dc-root">
-      {/* header */}
-      <div className="dc-head">
-        <div className="dc-head-prod">
-          <b>{product.name}</b>
-          <span className="dc-save-state">{savedAt ? `Saved ${savedAt}` : "Autosave on"}</span>
+      {/* ---- top bar ---- */}
+      <header className="dc-top">
+        <div className="dc-top-brand"><span className="dc-mark">R</span><span>Real Printing<small>design studio</small></span></div>
+        <div className="dc-top-title">Untitled design<span>{savedAt ? `Auto-saved ${savedAt}` : "Auto-saves to your account"}</span></div>
+        <div className="dc-top-actions">
+          <Link className="dc-tbtn dc-back" to="/dashboard">← Dashboard</Link>
+          <button className="dc-tbtn" onClick={undo} disabled={!hist.undo} title="Undo">↶</button>
+          <button className="dc-tbtn" onClick={redo} disabled={!hist.redo} title="Redo">↷</button>
+          <span className="dc-price">₦{price.toLocaleString()} <small>est.</small></span>
+          <button className="dc-send" disabled={errors > 0}
+            title={errors ? "Fix the errors to continue" : `${printedSides.length || "No"} printed side${printedSides.length === 1 ? "" : "s"}`}>
+            {errors ? `${errors} error${errors > 1 ? "s" : ""} to fix` : "Send to print"}
+          </button>
         </div>
-        <div className="dc-swatches">
-          {colors.map((c) => (
-            <button key={c.id} className={`dc-sw ${(activeColor?.id === c.id) ? "on" : ""}`}
-              style={{ background: c.hex }} title={c.name} aria-label={c.name}
-              onClick={() => { setColorId(c.id); setTimeout(runChecks, 30); }} />
-          ))}
-        </div>
-        <div className="dc-head-actions">
-          <button className="dc-tool-btn" onClick={undo} disabled={!hist.undo} title="Undo">↶ Undo</button>
-          <button className="dc-tool-btn" onClick={redo} disabled={!hist.redo} title="Redo">↷ Redo</button>
-        </div>
-      </div>
+      </header>
 
       <div className="dc-body">
-        {/* left rail */}
-        <div className="dc-rail">
-          {RAIL.map((t) => (
-            <button key={t.id} className={`dc-rail-btn ${rail === t.id ? "on" : ""}`}
-              onClick={() => { setRail(t.id); setSheetOpen(true); }}>
-              <span className="dc-rail-icon">{t.icon}</span>
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
+        {/* ---- left panel ---- */}
+        <aside className="dc-left">
+          <div className="dc-group">
+            <h5>Product</h5>
+            <div className="dc-chips">
+              {products.map((p) => (
+                <button key={p.name} className={`dc-chip ${p.name === product.name ? "on" : ""}`}
+                  onClick={() => switchProduct(p)}>
+                  <span>{p.emoji || "👕"}</span>{p.name.split(" ").slice(-1)[0]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="dc-group">
+            <h5>Add elements</h5>
+            {toolButtons}
+          </div>
+          <div className="dc-group">
+            <h5>Product colour</h5>
+            <div className="dc-swatches">
+              {colors.map((c) => (
+                <button key={c.id} className={`dc-sw ${(activeColor?.id === c.id) ? "on" : ""}`}
+                  style={{ background: c.hex }} title={c.name} aria-label={c.name}
+                  onClick={() => { setColorId(c.id); setTimeout(runChecks, 30); }} />
+              ))}
+            </div>
+          </div>
+          <div className="dc-group">
+            <h5>More</h5>
+            <details className="dc-more">
+              <summary>Clipart</summary>
+              <div className="dc-clipart-grid">
+                {CLIPART.map((c) => (
+                  <button key={c.id} className="dc-clipart" title={c.name} onClick={() => addClipart(c.path)}>
+                    <svg viewBox="0 0 100 100"><path d={c.path} fill="currentColor" /></svg>
+                  </button>
+                ))}
+              </div>
+            </details>
+            <details className="dc-more">
+              <summary>Shapes</summary>
+              <div className="dc-shapes-row">
+                <button className="dc-shape-btn" onClick={() => addShape("rect")}>▭ Rectangle</button>
+                <button className="dc-shape-btn" onClick={() => addShape("triangle")}>▲ Triangle</button>
+              </div>
+            </details>
+            <details className="dc-more">
+              <summary>Templates</summary>
+              <div className="dc-templates">
+                <button className="dc-template" onClick={() => addTemplate(0)}><b>YOUR BRAND</b><small>est. 2026</small></button>
+                <button className="dc-template" onClick={() => addTemplate(1)}><b>TEAM NAME 07</b></button>
+              </div>
+            </details>
+          </div>
+          <div className="dc-group">
+            <h5>Tips</h5>
+            <div className="dc-note">Click an element to select it. Drag to move, corner handles to resize. Press <b>Delete</b> to remove.</div>
+          </div>
+        </aside>
 
-        {/* centre */}
-        <div className="dc-centre">
-          <div className="dc-sidetabs">
-            {SIDES.map((s) => (
-              <button key={s.id} className={`dc-sidetab ${s.id === sideId ? "on" : ""}`}
-                onClick={() => switchSide(s.id)}>
-                {s.label}
-              </button>
-            ))}
+        {/* ---- centre ---- */}
+        <main className="dc-centre">
+          <div className="dc-hint">
+            <span><kbd>Click</kbd> select</span><span><kbd>Drag</kbd> move</span>
+            <span><kbd>Handle</kbd> resize</span><span><kbd>Del</kbd> remove</span>
+            <span className="dc-hint-sides">
+              {SIDES.map((s) => (
+                <button key={s.id} className={`dc-sidetab ${s.id === sideId ? "on" : ""}`}
+                  onClick={() => switchSide(s.id)}>{s.label}</button>
+              ))}
+            </span>
           </div>
 
-          <div className="dc-toolbar">
+          <div className="dc-stage">
+            <div className="dc-shell">
+              <div className="dc-board" ref={boardRef} style={{ background: "#f4f4ef" }}>
+                <img className="dc-mock" src={product.img} alt={product.name} draggable={false}
+                  style={{ opacity: preview ? 1 : 0.92 }} />
+                <canvas ref={elRef} className="dc-canvas" />
+                {!preview && (
+                  <>
+                    <div className="dc-zone" style={{ left: z.left, top: z.top, width: z.w, height: z.h }}>
+                      <span className="dc-zone-label">Print area · {side.cmW}×{side.cmH} cm</span>
+                      <div className="dc-zone-safe" style={{ inset: CHECKS.safeMarginCm * z.pxPerCm }} />
+                    </div>
+                    {side.collar && (
+                      <div className="dc-collar" style={{ left: z.left + z.w * 0.32, top: z.top - z.pxPerCm * 3.4, width: z.w * 0.36, height: z.pxPerCm * 3.2 }}>
+                        <span>no print</span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="dc-cfoot">
             <button className="dc-tool-btn" onClick={centerH}>Center</button>
             <button className="dc-tool-btn" onClick={middleV}>Middle</button>
             <button className="dc-tool-btn" onClick={fitArea}>Fit to area</button>
@@ -526,81 +624,27 @@ export default function DesignCanvas({ product }: { product: Mock }) {
             <button className="dc-tool-btn dc-preview-toggle" onClick={() => setPreview(!preview)}>
               {preview ? "← Edit" : "Preview"}
             </button>
+            <span className="dc-layer-count">{layers.length} layer{layers.length === 1 ? "" : "s"} · {side.label}</span>
           </div>
+        </main>
 
-          <div className="dc-board" ref={boardRef} style={{ background: activeColor?.hex }}>
-            <img className="dc-mock" src={product.img} alt={product.name} draggable={false}
-              style={{ opacity: preview ? 1 : 0.92 }} />
-            <canvas ref={elRef} className="dc-canvas" />
-            {!preview && (
-              <>
-                <div className="dc-zone" style={{ left: z.left, top: z.top, width: z.w, height: z.h }}>
-                  <span className="dc-zone-label">Print area · {side.cmW}×{side.cmH} cm</span>
-                  <div className="dc-zone-safe" style={{ inset: CHECKS.safeMarginCm * z.pxPerCm }} />
-                </div>
-                {side.collar && (
-                  <div className="dc-collar" style={{ left: z.left + z.w * 0.32, top: z.top - z.pxPerCm * 3.4, width: z.w * 0.36, height: z.pxPerCm * 3.2 }}>
-                    <span>no print</span>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* right panel / mobile sheet */}
+        {/* ---- right panel / mobile sheet ---- */}
         <div className={`dc-panel ${sheetOpen ? "open" : ""}`}>
           <button className="dc-sheet-close" onClick={() => setSheetOpen(false)}>×</button>
           <div className="dc-panel-scroll">
 
-            {!sel && (
-              <div className="dc-panel-sec">
-                <h4>{RAIL.find((r) => r.id === rail)?.label}</h4>
-                {rail === "uploads" && (
-                  <div className="dc-upload">
-                    <label className="dc-upload-btn">
-                      ↑ Upload artwork
-                      <input type="file" accept="image/png,image/jpeg,image/svg+xml" hidden onChange={onUpload} />
-                    </label>
-                    <p className="dc-hint">PNG, JPG or SVG up to {CHECKS.maxFileMb} MB. High-res files print sharper — we’ll warn if it’s too small.</p>
-                  </div>
-                )}
-                {rail === "text" && (
-                  <>
-                    <button className="dc-add-btn" onClick={addText}>+ Add text</button>
-                    <p className="dc-hint">Then tap the text on the shirt to edit fonts, size and colour.</p>
-                  </>
-                )}
-                {rail === "clipart" && (
-                  <div className="dc-clipart-grid">
-                    {CLIPART.map((c) => (
-                      <button key={c.id} className="dc-clipart" title={c.name} onClick={() => addClipart(c.path)}>
-                        <svg viewBox="0 0 100 100"><path d={c.path} fill="currentColor" /></svg>
-                        <span>{c.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {rail === "shapes" && (
-                  <div className="dc-shapes-row">
-                    <button className="dc-shape-btn" onClick={() => addShape("rect")}>▭ Rectangle</button>
-                    <button className="dc-shape-btn" onClick={() => addShape("circle")}>● Circle</button>
-                    <button className="dc-shape-btn" onClick={() => addShape("triangle")}>▲ Triangle</button>
-                  </div>
-                )}
-                {rail === "templates" && (
-                  <div className="dc-templates">
-                    <button className="dc-template" onClick={() => addTemplate(0)}>
-                      <b>YOUR BRAND</b><small>est. 2026 · made in Nigeria</small>
-                    </button>
-                    <button className="dc-template" onClick={() => addTemplate(1)}>
-                      <small>TEAM</small><b>NAME 07</b>
-                    </button>
-                    <p className="dc-hint">Templates fill the print area with editable items.</p>
-                  </div>
-                )}
-              </div>
-            )}
+            <div className="dc-panel-sec">
+              <h4>Layers</h4>
+              {!layers.length && <div className="dc-note">No layers yet. Add text or artwork.</div>}
+              {layers.map((o, i) => (
+                <div key={i} className={`dc-layer ${cvRef.current?.getActiveObject() === o ? "on" : ""}`}
+                  onClick={() => pickLayer(o)}>
+                  <span className="dc-layer-ic">{(o as ITextLike).text ? "T" : "▢"}</span>
+                  <span className="dc-layer-name">{layerName(o)}</span>
+                  <button className="dc-layer-x" title="Delete" onClick={(e) => { e.stopPropagation(); deleteLayer(o); }}>×</button>
+                </div>
+              ))}
+            </div>
 
             {sel && (
               <div className="dc-panel-sec">
@@ -674,6 +718,14 @@ export default function DesignCanvas({ product }: { product: Mock }) {
             )}
 
             <div className="dc-panel-sec">
+              <h4>Need a hand?</h4>
+              <div className="dc-note">Our designers can clean up your artwork, fix resolution issues and prepare print-ready files.</div>
+              <a className="dc-tool" style={{ marginTop: 10, textDecoration: "none" }}
+                href="https://wa.me/2348108385033?text=Hi%20Real%20Printing!%20I%20need%20a%20designer%20to%20help%20finish%20my%20design"
+                target="_blank" rel="noreferrer">Request a designer →</a>
+            </div>
+
+            <div className="dc-panel-sec">
               <h4>Print checks {checks.length ? <span className={`dc-check-count ${errors ? "err" : "warn"}`}>{checks.length}</span> : <span className="dc-check-ok">✓ all good</span>}</h4>
               {checks.map((c, i) => (
                 <div key={i} className={`dc-check ${c.sev}`}>
@@ -688,18 +740,8 @@ export default function DesignCanvas({ product }: { product: Mock }) {
         </div>
       </div>
 
-      {/* footer */}
-      <div className="dc-foot">
-        <div className="dc-foot-info">
-          <b>₦{price.toLocaleString()}</b>
-          <span>est. · {printedSides.length ? printedSides.map((s) => s.label).join(", ") : "no prints yet"}</span>
-        </div>
-        <button className="dc-mobile-panel" onClick={() => setSheetOpen(true)}>Tools</button>
-        <button className="btn dc-continue" disabled={errors > 0}
-          title={errors ? "Fix the errors above to continue" : ""}>
-          {errors ? `Fix ${errors} error${errors > 1 ? "s" : ""} to continue` : "Continue →"}
-        </button>
-      </div>
+      {/* mobile tools button */}
+      <button className="dc-mobile-panel" onClick={() => setSheetOpen(true)}>Layers &amp; tools</button>
     </div>
   );
 }
