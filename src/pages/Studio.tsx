@@ -4,9 +4,9 @@ import { supabase } from "../supabase";
 import DesignCanvas, { type Mock } from "../canvas/DesignCanvas";
 
 const PRODUCTS: Mock[] = [
-  { name: "Unisex Classic Tee", img: "/photos/prod-tshirts.jpg", emoji: "👕" },
-  { name: "Premium T-shirt", img: "/photos/prod-sweat.jpg", emoji: "🧥" },
-  { name: "Face Caps", img: "/photos/hero-cap.jpg", emoji: "🧢" },
+  { name: "Unisex Classic Tee", view: "tee", emoji: "👕" },
+  { name: "Premium T-shirt", view: "longtee", emoji: "🧥" },
+  { name: "Face Caps", view: "cap", emoji: "🧢" },
 ];
 
 export default function Studio() {

@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import * as fabric from "fabric";
 import {
-  SIDES, CHECKS, PRICING, PRODUCT_COLORS, FONTS, TEXT_COLOURS, CLIPART, STORAGE_KEY,
+  SIDES, CHECKS, PRICING, PRODUCT_COLORS, FONTS, TEXT_COLOURS, CLIPART, STORAGE_KEY, SIDE_OVERRIDES,
   type SideId, type SideDef,
 } from "./config";
+import GarmentMock, { garmentDataUrl, VIEW_SIDES, type GarmentView } from "./Garment";
 
-export interface Mock { name: string; img: string; emoji?: string }
+export interface Mock { name: string; view: GarmentView; emoji?: string }
 
 type CheckSev = "error" | "warning";
 interface CheckResult { sev: CheckSev; msg: string; item?: fabric.FabricObject }
@@ -48,7 +49,13 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
   const [proofOpen, setProofOpen] = useState(false);
   const toastT = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const side: SideDef = SIDES.find((s) => s.id === sideId)!;
+  // sides available on this garment + any per-view print-area overrides
+  const sideList: SideDef[] = (VIEW_SIDES[product.view] || VIEW_SIDES.tee).map((id) => {
+    const base = SIDES.find((s) => s.id === id)!;
+    const o = SIDE_OVERRIDES[product.view]?.[id];
+    return o ? { ...base, ...o } : base;
+  });
+  const side: SideDef = sideList.find((s) => s.id === sideId) || sideList[0];
   const colors = PRODUCT_COLORS[product.name] || PRODUCT_COLORS["Unisex Classic Tee"];
   const activeColor = colors.find((c) => c.id === colorId) || colors[0];
   const boardW = () => boardRef.current?.clientWidth || 700;
@@ -151,7 +158,7 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
 
   const reprice = useCallback(() => {
     let p = PRICING.base;
-    for (const s of SIDES) {
+    for (const s of sideList) {
       const json = s.id === sideId
         ? JSON.parse(serialize())
         : sidesRef.current[s.id] ? JSON.parse(sidesRef.current[s.id]!) : null;
@@ -161,7 +168,8 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
       if (n > 1) p += (n - 1) * PRICING.extraItem;
     }
     setPrice(p);
-  }, [sideId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sideId, product.view]);
 
   /* ---------- persistence ---------- */
 
@@ -455,6 +463,8 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
       if (saved?.sides) {
         sidesRef.current = saved.sides;
         if (saved.colorId) setColorId(saved.colorId);
+        const sp = products.find((p) => p.name === saved.product);
+        if (sp) setProduct(sp);
       }
     } catch { /* ignore corrupt */ }
 
@@ -620,7 +630,7 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
 
   const z = zoneRect();
   const errors = checks.filter((c) => c.sev === "error").length;
-  const printedSides = SIDES.filter((s) => {
+  const printedSides = sideList.filter((s) => {
     const j = s.id === sideId ? null : sidesRef.current[s.id];
     // count current canvas for active side
     const n = s.id === sideId
@@ -645,7 +655,22 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
   const deleteLayer = (o: fabric.FabricObject) => {
     cvRef.current!.remove(o); cvRef.current!.discardActiveObject(); cvRef.current!.renderAll();
   };
-  const switchProduct = (p: Mock) => { setProduct(p); setTimeout(() => { runChecks(); reprice(); autosave(); }, 30); };
+  const switchProduct = (p: Mock) => {
+    if (p.name === product.name) return;
+    sidesRef.current[sideId] = serialize();
+    const allowed = VIEW_SIDES[p.view] || VIEW_SIDES.tee;
+    const nextSide = allowed.includes(sideId) ? sideId : "front";
+    setProduct(p);
+    if (nextSide !== sideId) {
+      setSideId(nextSide);
+      restoringRef.current = true;
+      cvRef.current!.loadFromJSON(sidesRef.current[nextSide] || '{"objects":[]}').then(() => {
+        cvRef.current!.renderAll();
+        restoringRef.current = false;
+      });
+    }
+    setTimeout(() => { runChecks(); reprice(); autosave(); updateLayers(); }, 30);
+  };
 
   /* ---------- send to print: render proofs per printed side ---------- */
 
@@ -653,18 +678,19 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
     const cv = cvRef.current!;
     sidesRef.current[sideId] = serialize();
     const bw = cv.getWidth(), bh = cv.getHeight();
-    const bg = await fabric.FabricImage.fromURL(product.img).catch(() => null);
     const rows: { label: string; url: string }[] = [];
-    for (const s of SIDES) {
+    for (const s of sideList) {
       const j = sidesRef.current[s.id];
       if (!j || !JSON.parse(j).objects?.length) continue;
       const tmp = new fabric.StaticCanvas(document.createElement("canvas"), { width: bw, height: bh });
       await tmp.loadFromJSON(j);
+      const bg = await fabric.FabricImage
+        .fromURL(garmentDataUrl(product.view, s.id, activeColor?.hex || "#fff", 960))
+        .catch(() => null);
       if (bg) {
-        const g = await bg.clone();
-        const sc = Math.max(bw / (g.width || 1), bh / (g.height || 1));
-        g.set({ scaleX: sc, scaleY: sc, left: bw / 2, top: bh / 2, originX: "center", originY: "center" });
-        tmp.add(g); tmp.moveObjectTo(g, 0);
+        const sc = Math.max(bw / (bg.width || 1), bh / (bg.height || 1));
+        bg.set({ scaleX: sc, scaleY: sc, left: bw / 2, top: bh / 2, originX: "center", originY: "center" });
+        tmp.add(bg); tmp.moveObjectTo(bg, 0);
       }
       tmp.renderAll();
       rows.push({ label: s.label, url: tmp.toDataURL({ format: "png", multiplier: 2 }) });
@@ -677,7 +703,7 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
 
   const priceLines = () => {
     const rows: [string, number][] = [[`${product.name} (base)`, PRICING.base]];
-    for (const s of SIDES) {
+    for (const s of sideList) {
       const j = sidesRef.current[s.id];
       const n = j ? JSON.parse(j).objects?.length || 0 : 0;
       if (!n) continue;
@@ -788,7 +814,7 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
             <span><kbd>Click</kbd> select</span><span><kbd>Drag</kbd> move</span>
             <span><kbd>Handle</kbd> resize</span><span><kbd>Del</kbd> remove</span>
             <span className="dc-hint-sides">
-              {SIDES.map((s) => (
+              {sideList.map((s) => (
                 <button key={s.id} className={`dc-sidetab ${s.id === sideId ? "on" : ""}`}
                   onClick={() => switchSide(s.id)}>{s.label}</button>
               ))}
@@ -798,8 +824,9 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
           <div className="dc-stage">
             <div className="dc-shell">
               <div className="dc-board" ref={boardRef} style={{ background: "#f4f4ef" }}>
-                <img className="dc-mock" src={product.img} alt={product.name} draggable={false}
-                  style={{ opacity: preview ? 1 : 0.92 }} />
+                <div className="dc-mock" style={{ opacity: preview ? 1 : 0.92 }}>
+                  <GarmentMock view={product.view} side={side.id} hex={activeColor?.hex || "#ffffff"} />
+                </div>
                 <canvas ref={elRef} className="dc-canvas" />
                 {!preview && (
                   <>

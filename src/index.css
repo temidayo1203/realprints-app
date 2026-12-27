@@ -479,7 +479,8 @@ a { text-decoration: none; color: inherit; }
 .dc-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 18px 24px; min-height: 0; overflow: auto; }
 .dc-shell { position: relative; background: #fff; border-radius: 16px; padding: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.10); width: min(100%, 720px); }
 .dc-board { position: relative; width: 100%; height: min(58vh, 560px); border-radius: 10px; overflow: hidden; border: 1px solid rgba(0,0,0,.05); }
-.dc-mock { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; user-select: none; }
+.dc-mock { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; }
+.dc-garment { width: 100%; height: 100%; }
 .dc-canvas { position: absolute; inset: 0; }
 .dc-board .canvas-container { position: absolute !important; inset: 0; }
 .dc-zone { position: absolute; border: 2px solid rgba(255,255,255,.9); box-shadow: 0 0 0 1px rgba(0,0,0,.25); border-radius: 4px; pointer-events: none; }

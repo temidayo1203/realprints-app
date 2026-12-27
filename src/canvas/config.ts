@@ -19,6 +19,14 @@ export const SIDES: SideDef[] = [
   { id: "rightSleeve", label: "Right sleeve", cmW: 8, cmH: 8, printPx: 945 },
 ];
 
+// Print-area overrides per garment view — caps have a much smaller front panel.
+export const SIDE_OVERRIDES: Record<string, Partial<Record<SideId, { cmW: number; cmH: number; printPx: number }>>> = {
+  cap: {
+    front: { cmW: 11, cmH: 5.5, printPx: 1299 },
+    back: { cmW: 11, cmH: 5, printPx: 1299 },
+  },
+};
+
 export const CHECKS = {
   safeMarginCm: 1,      // dashed safe margin inside print area
   dpiErrorBelow: 100,   // < 100 dpi → error
