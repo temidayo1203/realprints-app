@@ -71,9 +71,11 @@ export const PRODUCT_COLORS: Record<string, ProductColor[]> = {
 };
 
 // Launch font list — placeholder; self-hosted files to be supplied by owner.
+// Loaded via Google Fonts in index.html (plus self-hosted Goga);
+// entries after the divider fall back to system fonts.
 export const FONTS = [
-  "Inter", "Bitter", "Georgia", "Arial Black", "Trebuchet MS",
-  "Verdana", "Courier New", "Impact", "Brush Script MT", "Comic Sans MS",
+  "Goga", "Inter", "Montserrat", "Bebas Neue", "Playfair Display",
+  "Bitter", "Pacifico", "Arial Black", "Impact", "Courier New",
 ];
 
 export const TEXT_COLOURS = [
