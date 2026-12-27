@@ -150,9 +150,13 @@ export default function Dashboard() {
           </div>
         </div>
         <nav className="p-nav">
-          {TABS.map((t, i) => (
-            <a key={t} className={i === 0 ? "active" : ""} onClick={i === 0 ? undefined : () => say(`${t} is coming soon`)}>{t}</a>
-          ))}
+          {TABS.map((t, i) =>
+            t === "Designs" ? (
+              <Link key={t} to="/studio">{t}</Link>
+            ) : (
+              <a key={t} className={i === 0 ? "active" : ""} onClick={i === 0 ? undefined : () => say(`${t} is coming soon`)}>{t}</a>
+            )
+          )}
         </nav>
       </header>
 
