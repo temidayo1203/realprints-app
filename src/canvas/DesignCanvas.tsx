@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import * as fabric from "fabric";
 import {
-  SIDES, CHECKS, PRICING, PRODUCT_COLORS, FONTS, TEXT_COLOURS, CLIPART, STORAGE_KEY, SIDE_OVERRIDES,
+  SIDES, CHECKS, PRICING, PRODUCT_COLORS, FONTS, FONT_GROUPS, TEXT_COLOURS, CLIPART, STORAGE_KEY, SIDE_OVERRIDES,
   type SideId, type SideDef,
 } from "./config";
 import GarmentMock, { garmentDataUrl, VIEW_SIDES, type GarmentView } from "./Garment";
@@ -44,6 +44,11 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
   const [price, setPrice] = useState(PRICING.base);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [layers, setLayers] = useState<fabric.FabricObject[]>([]);
+  const [flyout, setFlyout] = useState<"assets" | "layers" | null>(null);
+  const [rightTab, setRightTab] = useState<"product" | "artwork">("product");
+  const [fabricType, setFabricType] = useState("100% cotton");
+  const [method, setMethod] = useState("DTG print");
+  const [qty] = useState(1);
   const [guides, setGuides] = useState<{ v?: number; h?: number }>({});
   const [toast, setToast] = useState("");
   const [proofRows, setProofRows] = useState<{ label: string; url: string }[]>([]);
@@ -727,166 +732,172 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
     return rows;
   };
 
-  const toolButtons = (
-    <>
-      <button className="dc-tool" onClick={addText}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M12 6v14M8 20h8" /></svg>Add text
-      </button>
-      <label className="dc-tool">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>Upload artwork
-        <input type="file" accept="image/png,image/jpeg,image/svg+xml" hidden onChange={onUpload} />
-      </label>
-      <button className="dc-tool" onClick={() => addShape("circle")}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="7" /></svg>Add shape
-      </button>
-    </>
-  );
+  const delivery = new Date(Date.now() + 5 * 86400000)
+    .toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  const selPos = selObj ? {
+    x: +(((selObj.left || 0) - z.left) / z.pxPerCm).toFixed(1),
+    y: +(((selObj.top || 0) - z.top) / z.pxPerCm).toFixed(1),
+    opacity: +(selObj.opacity ?? 1).toFixed(2),
+  } : null;
 
   return (
     <div className="dc-root">
       {/* ---- top bar ---- */}
       <header className="dc-top">
-        <div className="dc-top-brand"><span className="dc-mark">R</span><span>Real Printing<small>design studio</small></span></div>
-        <div className="dc-top-title">Untitled design<span>{savedAt ? `Auto-saved ${savedAt}` : "Auto-saves to your account"}</span></div>
-        <div className="dc-top-actions">
-          <Link className="dc-tbtn dc-back" to="/dashboard">← Dashboard</Link>
-          <button className="dc-tbtn" onClick={undo} disabled={!hist.undo} title="Undo">↶</button>
-          <button className="dc-tbtn" onClick={redo} disabled={!hist.redo} title="Redo">↷</button>
-          <span className="dc-price">₦{price.toLocaleString()} <small>est.</small></span>
-          <button className="dc-send" disabled={errors > 0} onClick={sendToPrint}
-            title={errors ? "Fix the errors to continue" : `${printedSides.length || "No"} printed side${printedSides.length === 1 ? "" : "s"}`}>
-            {errors ? `${errors} error${errors > 1 ? "s" : ""} to fix` : "Send to print"}
+        <Link to="/dashboard" className="dc-top-brand" title="Back to dashboard">
+          <span className="dc-mark">RP</span><span>Real Printing</span>
+        </Link>
+        <div className="dc-top-undoredo">
+          <button className="dc-iconbtn" onClick={undo} disabled={!hist.undo} title="Undo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+          </button>
+          <button className="dc-iconbtn" onClick={redo} disabled={!hist.redo} title="Redo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg>
           </button>
         </div>
+        <nav className="dc-topnav">
+          <button className={`dc-navtab ${preview ? "on" : ""}`} onClick={() => setPreview(!preview)}>Preview</button>
+          <Link className="dc-navtab" to="/dashboard">My orders</Link>
+          <button className="dc-navtab" onClick={() => say("Cart checkout is coming soon — use Send to print for now.")}>Cart</button>
+        </nav>
+        <button className="dc-save" onClick={() => { autosave(); say("Design saved."); }}>save design</button>
       </header>
 
       <div className="dc-body">
-        {/* ---- left panel ---- */}
-        <aside className="dc-left">
-          <div className="dc-group">
-            <h5>Product</h5>
-            <div className="dc-chips">
-              {products.map((p) => (
-                <button key={p.name} className={`dc-chip ${p.name === product.name ? "on" : ""}`}
-                  onClick={() => switchProduct(p)}>
-                  <span>{p.emoji || "👕"}</span>{p.name.split(" ").slice(-1)[0]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="dc-group">
-            <h5>Add elements</h5>
-            {toolButtons}
-          </div>
-          <div className="dc-group">
-            <h5>Product colour</h5>
-            <div className="dc-swatches">
-              {colors.map((c) => (
-                <button key={c.id} className={`dc-sw ${(activeColor?.id === c.id) ? "on" : ""}`}
-                  style={{ background: c.hex }} title={c.name} aria-label={c.name}
-                  onClick={() => { setColorId(c.id); setTimeout(runChecks, 30); }} />
-              ))}
-            </div>
-          </div>
-          <div className="dc-group">
-            <h5>More</h5>
-            <details className="dc-more">
-              <summary>Clipart</summary>
-              <div className="dc-clipart-grid">
-                {CLIPART.map((c) => (
-                  <button key={c.id} className="dc-clipart" title={c.name} onClick={() => addClipart(c.path)}>
-                    <svg viewBox="0 0 100 100"><path d={c.path} fill="currentColor" /></svg>
-                  </button>
-                ))}
-              </div>
-            </details>
-            <details className="dc-more">
-              <summary>Shapes</summary>
-              <div className="dc-shapes-row">
-                <button className="dc-shape-btn" onClick={() => addShape("rect")}>▭ Rectangle</button>
-                <button className="dc-shape-btn" onClick={() => addShape("triangle")}>▲ Triangle</button>
-              </div>
-            </details>
-            <details className="dc-more">
-              <summary>Templates</summary>
-              <div className="dc-templates">
-                <button className="dc-template" onClick={() => addTemplate(0)}><b>YOUR BRAND</b><small>est. 2026</small></button>
-                <button className="dc-template" onClick={() => addTemplate(1)}><b>TEAM NAME 07</b></button>
-              </div>
-            </details>
-          </div>
-          <div className="dc-group">
-            <h5>Tips</h5>
-            <div className="dc-note">Click an element to select it. Drag to move, corner handles to resize. Press <b>Delete</b> to remove.</div>
-          </div>
+        {/* ---- left icon rail ---- */}
+        <aside className="dc-rail">
+          <label className="dc-railbtn" title="Upload artwork">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <span>Upload</span>
+            <input type="file" accept="image/png,image/jpeg,image/svg+xml" hidden onChange={onUpload} />
+          </label>
+          <button className="dc-railbtn" title="Add text" onClick={addText}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 6h16M12 6v14M8 20h8"/></svg>
+            <span>Add text</span>
+          </button>
+          <button className={`dc-railbtn ${flyout === "assets" ? "on" : ""}`} title="Templates, clipart & shapes"
+            onClick={() => setFlyout(flyout === "assets" ? null : "assets")}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg>
+            <span>Template</span>
+          </button>
+          <button className="dc-railbtn" title="AI designer" onClick={() => say("AI designer is coming soon — request a human designer via the button below the canvas meanwhile.")}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4L12 3zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+            <span>AI</span>
+          </button>
+          <button className={`dc-railbtn ${flyout === "layers" ? "on" : ""}`} title="Layers"
+            onClick={() => setFlyout(flyout === "layers" ? null : "layers")}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5M3 18l9 5 9-5"/></svg>
+            <span>Layers</span>
+          </button>
         </aside>
+
+        {/* ---- rail flyout ---- */}
+        {flyout && (
+          <div className="dc-flyout">
+            <div className="dc-flyout-head">
+              <h4>{flyout === "layers" ? "Layers" : "Assets"}</h4>
+              <button className="dc-sheet-close" onClick={() => setFlyout(null)}>×</button>
+            </div>
+            {flyout === "layers" ? (
+              !layers.length ? <div className="dc-note">No layers yet. Add text or artwork.</div> :
+              layers.map((o, i) => (
+                <div key={i} className={`dc-layer ${cvRef.current?.getActiveObject() === o ? "on" : ""}`}
+                  onClick={() => pickLayer(o)}>
+                  <span className="dc-layer-ic">{(o as ITextLike).text ? "T" : "▢"}</span>
+                  <span className="dc-layer-name">{layerName(o)}</span>
+                  <button className="dc-layer-x" title="Delete" onClick={(e) => { e.stopPropagation(); deleteLayer(o); }}>×</button>
+                </div>
+              ))
+            ) : (
+              <>
+                <h5 className="dc-flyout-sub">Templates</h5>
+                <div className="dc-templates">
+                  <button className="dc-template" onClick={() => addTemplate(0)}><b>YOUR BRAND</b><small>est. 2026</small></button>
+                  <button className="dc-template" onClick={() => addTemplate(1)}><b>TEAM NAME 07</b></button>
+                </div>
+                <h5 className="dc-flyout-sub">Clipart</h5>
+                <div className="dc-clipart-grid">
+                  {CLIPART.map((c) => (
+                    <button key={c.id} className="dc-clipart" title={c.name} onClick={() => addClipart(c.path)}>
+                      <svg viewBox="0 0 100 100"><path d={c.path} fill="currentColor" /></svg>
+                    </button>
+                  ))}
+                </div>
+                <h5 className="dc-flyout-sub">Shapes</h5>
+                <div className="dc-shapes-row">
+                  <button className="dc-shape-btn" onClick={() => addShape("circle")}>● Circle</button>
+                  <button className="dc-shape-btn" onClick={() => addShape("rect")}>▭ Rectangle</button>
+                  <button className="dc-shape-btn" onClick={() => addShape("triangle")}>▲ Triangle</button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         {/* ---- centre ---- */}
         <main className="dc-centre">
-          <div className="dc-hint">
-            <span><kbd>Click</kbd> select</span><span><kbd>Drag</kbd> move</span>
-            <span><kbd>Handle</kbd> resize</span><span><kbd>Del</kbd> remove</span>
-            <span className="dc-hint-sides">
-              {sideList.map((s) => (
-                <button key={s.id} className={`dc-sidetab ${s.id === sideId ? "on" : ""}`}
-                  onClick={() => switchSide(s.id)}>{s.label}</button>
-              ))}
-            </span>
+          <div className="dc-sidetabs">
+            {sideList.map((s) => (
+              <button key={s.id} className={`dc-sidetab ${s.id === sideId ? "on" : ""}`}
+                onClick={() => switchSide(s.id)}>{s.label}</button>
+            ))}
           </div>
 
           <div className="dc-stage">
-            <div className="dc-shell">
-              <div className="dc-board" ref={boardRef} style={{ background: "#f4f4ef" }}>
-                {sidePhoto ? (
-                  <div className="dc-mock dc-photo" style={{ opacity: preview ? 1 : 0.92 }}>
-                    <div className="dc-mock-tint" style={{
-                      background: activeColor?.hex || "#ffffff",
-                      WebkitMaskImage: `url(${sidePhoto})`, maskImage: `url(${sidePhoto})`,
-                    }} />
-                    <img src={sidePhoto} alt={product.name} draggable={false}
-                      style={{ mixBlendMode: "multiply", transform: mirrorPhoto ? "scaleX(-1)" : undefined }} />
+            <div className="dc-board" ref={boardRef}>
+              {sidePhoto ? (
+                <div className="dc-mock dc-photo" style={{ opacity: preview ? 1 : 0.92 }}>
+                  <div className="dc-mock-tint" style={{
+                    background: activeColor?.hex || "#ffffff",
+                    WebkitMaskImage: `url(${sidePhoto})`, maskImage: `url(${sidePhoto})`,
+                  }} />
+                  <img src={sidePhoto} alt={product.name} draggable={false}
+                    style={{ mixBlendMode: "multiply", transform: mirrorPhoto ? "scaleX(-1)" : undefined }} />
+                </div>
+              ) : (
+                <div className="dc-mock" style={{ opacity: preview ? 1 : 0.92 }}>
+                  <GarmentMock view={product.view} side={side.id} hex={activeColor?.hex || "#ffffff"} />
+                </div>
+              )}
+              <canvas ref={elRef} className="dc-canvas" />
+              {!preview && (
+                <>
+                  <div className="dc-zone" style={{ left: z.left, top: z.top, width: z.w, height: z.h }}>
+                    <span className="dc-zone-label">Print area · {side.cmW}×{side.cmH} cm</span>
+                    <div className="dc-zone-safe" style={{ inset: CHECKS.safeMarginCm * z.pxPerCm }} />
                   </div>
-                ) : (
-                  <div className="dc-mock" style={{ opacity: preview ? 1 : 0.92 }}>
-                    <GarmentMock view={product.view} side={side.id} hex={activeColor?.hex || "#ffffff"} />
-                  </div>
-                )}
-                <canvas ref={elRef} className="dc-canvas" />
-                {!preview && (
-                  <>
-                    <div className="dc-zone" style={{ left: z.left, top: z.top, width: z.w, height: z.h }}>
-                      <span className="dc-zone-label">Print area · {side.cmW}×{side.cmH} cm</span>
-                      <div className="dc-zone-safe" style={{ inset: CHECKS.safeMarginCm * z.pxPerCm }} />
+                  {side.collar && (
+                    <div className="dc-collar" style={{ left: z.left + z.w * 0.32, top: z.top - z.pxPerCm * 3.4, width: z.w * 0.36, height: z.pxPerCm * 3.2 }}>
+                      <span>no print</span>
                     </div>
-                    {side.collar && (
-                      <div className="dc-collar" style={{ left: z.left + z.w * 0.32, top: z.top - z.pxPerCm * 3.4, width: z.w * 0.36, height: z.pxPerCm * 3.2 }}>
-                        <span>no print</span>
-                      </div>
-                    )}
-                  </>
-                )}
-                {guides.v !== undefined && <div className="dc-guide-v" style={{ left: guides.v }} />}
-                {guides.h !== undefined && <div className="dc-guide-h" style={{ top: guides.h }} />}
-              </div>
+                  )}
+                </>
+              )}
+              {guides.v !== undefined && <div className="dc-guide-v" style={{ left: guides.v }} />}
+              {guides.h !== undefined && <div className="dc-guide-h" style={{ top: guides.h }} />}
+              {!preview && (
+                <div className="dc-zoom">
+                  <button className="dc-iconbtn" onClick={() => applyZoom(zoom - 0.25)} title="Zoom out">−</button>
+                  <span>{Math.round(zoom * 100)}%</span>
+                  <button className="dc-iconbtn" onClick={() => applyZoom(zoom + 0.25)} title="Zoom in">+</button>
+                  <button className="dc-iconbtn" title="Reset zoom"
+                    onClick={() => { applyZoom(1); cvRef.current!.setViewportTransform([1,0,0,1,0,0]); cvRef.current!.renderAll(); }}>⌂</button>
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="dc-cfoot">
-            <button className="dc-tool-btn" onClick={centerH}>Center</button>
-            <button className="dc-tool-btn" onClick={middleV}>Middle</button>
-            <button className="dc-tool-btn" onClick={fitArea}>Fit to area</button>
-            <span className="dc-toolbar-sep" />
-            <button className="dc-tool-btn" onClick={() => applyZoom(zoom - 0.25)}>−</button>
-            <span className="dc-zoom-val">{Math.round(zoom * 100)}%</span>
-            <button className="dc-tool-btn" onClick={() => applyZoom(zoom + 0.25)}>+</button>
-            <button className="dc-tool-btn" onClick={() => { applyZoom(1); cvRef.current!.setViewportTransform([1,0,0,1,0,0]); cvRef.current!.renderAll(); }}>Reset</button>
-            <button className="dc-tool-btn dc-preview-toggle" onClick={() => setPreview(!preview)}>
-              {preview ? "← Edit" : "Preview"}
+          {/* ---- bottom product chips ---- */}
+          <div className="dc-chipsbar">
+            {products.map((p) => (
+              <button key={p.name} className={`dc-itemchip ${p.name === product.name ? "on" : ""}`}
+                onClick={() => switchProduct(p)} title={p.name}>
+                <GarmentMock view={p.view} side="front" hex={p.name === product.name ? (activeColor?.hex || "#fff") : "#ffffff"} />
+              </button>
+            ))}
+            <button className="dc-additem" onClick={() => say("Multi-item orders are coming soon — order one garment at a time for now.")}>
+              <span>+</span> Add item
             </button>
-            <span className="dc-layer-count">
-              {layers.length} layer{layers.length === 1 ? "" : "s"} · {side.label}
-              {" — "}{printedSides.length ? `prints: ${printedSides.map((s) => s.label).join(" + ")}` : "no prints yet"}
-            </span>
           </div>
         </main>
 
@@ -895,98 +906,148 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
           <button className="dc-sheet-close" onClick={() => setSheetOpen(false)}>×</button>
           <div className="dc-panel-scroll">
 
-            <div className="dc-panel-sec">
-              <h4>Layers</h4>
-              {!layers.length && <div className="dc-note">No layers yet. Add text or artwork.</div>}
-              {layers.map((o, i) => (
-                <div key={i} className={`dc-layer ${cvRef.current?.getActiveObject() === o ? "on" : ""}`}
-                  onClick={() => pickLayer(o)}>
-                  <span className="dc-layer-ic">{(o as ITextLike).text ? "T" : "▢"}</span>
-                  <span className="dc-layer-name">{layerName(o)}</span>
-                  <button className="dc-layer-x" title="Delete" onClick={(e) => { e.stopPropagation(); deleteLayer(o); }}>×</button>
-                </div>
-              ))}
+            <div className="dc-prod-card">
+              <h4>{product.name}</h4>
+              <p>Unisex fit</p>
+              <button className="dc-link" onClick={() => say("Pick a product from the chips below the canvas.")}>Change</button>
             </div>
 
-            {sel && selObj && (
-              <div className="dc-panel-sec" key={uidOf(selObj)}>
-                <h4>Selected · {sel.type.replace("i-", "").replace("activeselection", "group")}</h4>
-                <p className="dc-sel-meta">
-                  {sel.wCm} × {sel.hCm} cm · {sel.rot}°
-                  {sel.dpi ? ` · ${sel.dpi} dpi` : ""}
-                </p>
+            <div className="dc-seg">
+              <button className={rightTab === "product" ? "on" : ""} onClick={() => setRightTab("product")}>Product</button>
+              <button className={rightTab === "artwork" ? "on" : ""} onClick={() => setRightTab("artwork")}>Artwork</button>
+            </div>
 
-                {selIsText && (
-                  <>
-                    <label className="dc-field">
-                      <span>Text</span>
-                      <input type="text" defaultValue={(selObj as fabric.IText)?.text}
-                        onChange={(e) => setProp({ text: e.target.value })} />
-                    </label>
-                    <label className="dc-field">
-                      <span>Font</span>
-                      <select defaultValue={(selObj as fabric.IText)?.fontFamily}
-                        onChange={(e) => setProp({ fontFamily: e.target.value })}>
-                        {FONTS.map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
-                      </select>
-                    </label>
-                    <label className="dc-field">
-                      <span>Size</span>
-                      <input type="range" min={1} max={12} step={0.2}
-                        defaultValue={+(sel.hCm * 0.6).toFixed(1)}
-                        onChange={(e) => setProp({ fontSize: parseFloat(e.target.value) * zoneRect().pxPerCm })} />
-                    </label>
-                    <div className="dc-btn-row">
-                      <button className="dc-tool-btn" onClick={() => setProp({ fontWeight: (selObj as fabric.IText)?.fontWeight === "bold" ? "normal" : "bold" })}><b>B</b></button>
-                      <button className="dc-tool-btn" onClick={() => setProp({ fontStyle: (selObj as fabric.IText)?.fontStyle === "italic" ? "normal" : "italic" })}><i>I</i></button>
-                      <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "left" })}>⟸</button>
-                      <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "center" })}>⟷</button>
-                      <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "right" })}>⟹</button>
-                    </div>
-                    <label className="dc-field">
-                      <span>Letter spacing</span>
-                      <input type="range" min={-100} max={800} step={10} defaultValue={0}
-                        onChange={(e) => setProp({ charSpacing: +e.target.value })} />
-                    </label>
-                  </>
-                )}
-
-                {selIsFill && (
-                  <div className="dc-field">
-                    <span>Colour</span>
-                    <div className="dc-colour-row">
-                      {TEXT_COLOURS.map((c) => (
-                        <button key={c} className="dc-sw" style={{ background: c }} onClick={() => setProp({ fill: c })} />
-                      ))}
-                    </div>
+            {rightTab === "product" ? (
+              <>
+                <div className="dc-panel-sec">
+                  <h4>Colors</h4>
+                  <div className="dc-swatches">
+                    {colors.map((c) => (
+                      <button key={c.id} className={`dc-sw ${(activeColor?.id === c.id) ? "on" : ""}`}
+                        style={{ background: c.hex }} title={c.name} aria-label={c.name}
+                        onClick={() => { setColorId(c.id); setTimeout(runChecks, 30); }} />
+                    ))}
                   </div>
-                )}
-
-                <label className="dc-field">
-                  <span>Rotation</span>
-                  <input type="range" min={-180} max={180} step={15} value={sel.rot}
-                    onChange={(e) => setProp({ angle: +e.target.value })} />
-                </label>
-
-                <div className="dc-btn-grid">
-                  <button className="dc-tool-btn" onClick={duplicate}>Duplicate</button>
-                  <button className="dc-tool-btn" onClick={() => order("fwd")}>Bring fwd</button>
-                  <button className="dc-tool-btn" onClick={() => order("back")}>Send back</button>
-                  <button className="dc-tool-btn" onClick={toggleLock}>{sel.locked ? "Unlock" : "Lock"}</button>
-                  <button className="dc-tool-btn danger" onClick={remove}>Delete</button>
                 </div>
-                <button className="dc-tool-btn" style={{ marginTop: 8, width: "100%" }}
-                  onClick={() => { cvRef.current?.discardActiveObject(); cvRef.current?.renderAll(); }}>Done</button>
+
+                <div className="dc-fieldrow">
+                  <label className="dc-field">
+                    <span>Fabric</span>
+                    <select value={fabricType} onChange={(e) => setFabricType(e.target.value)}>
+                      <option>100% cotton</option>
+                      <option>Cotton blend</option>
+                      <option>Heavyweight 240gsm</option>
+                    </select>
+                  </label>
+                  <label className="dc-field">
+                    <span>Print method</span>
+                    <select value={method} onChange={(e) => setMethod(e.target.value)}>
+                      <option>DTG print</option>
+                      <option>Screen print</option>
+                      <option>Embroidery</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="dc-panel-sec">
+                  <h4>Order</h4>
+                  <div className="dc-order-row"><span>{product.name}{activeColor ? ` · ${activeColor.name}` : ""}</span><b>x{qty}</b></div>
+                  <button className="dc-tool-btn" style={{ width: "100%", marginTop: 8 }}
+                    onClick={() => say("Size & quantity editing is coming soon.")}>Edit sizes &amp; quantities</button>
+                </div>
+              </>
+            ) : (
+              <div className="dc-panel-sec">
+                {sel && selObj && selPos ? (
+                  <div key={uidOf(selObj)}>
+                    <h4>Artwork · {layerName(selObj)}</h4>
+                    {selIsText && (
+                      <>
+                        <label className="dc-field">
+                          <span>Text</span>
+                          <input type="text" defaultValue={(selObj as fabric.IText)?.text}
+                            onChange={(e) => setProp({ text: e.target.value })} />
+                        </label>
+                        <label className="dc-field">
+                          <span>Font</span>
+                          <FontPicker value={(selObj as fabric.IText)?.fontFamily || FONTS[0]}
+                            onPick={(f) => setProp({ fontFamily: f })} />
+                        </label>
+                        <div className="dc-btn-row">
+                          <button className="dc-tool-btn" onClick={() => setProp({ fontWeight: (selObj as fabric.IText)?.fontWeight === "bold" ? "normal" : "bold" })}><b>B</b></button>
+                          <button className="dc-tool-btn" onClick={() => setProp({ fontStyle: (selObj as fabric.IText)?.fontStyle === "italic" ? "normal" : "italic" })}><i>I</i></button>
+                          <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "left" })}>⟸</button>
+                          <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "center" })}>⟷</button>
+                          <button className="dc-tool-btn" onClick={() => setProp({ textAlign: "right" })}>⟹</button>
+                        </div>
+                      </>
+                    )}
+                    {selIsFill && (
+                      <div className="dc-field">
+                        <span>Colour</span>
+                        <div className="dc-colour-row">
+                          {TEXT_COLOURS.map((c) => (
+                            <button key={c} className="dc-sw" style={{ background: c }} onClick={() => setProp({ fill: c })} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div className="dc-fieldrow">
+                      <label className="dc-field">
+                        <span>Width · cm</span>
+                        <input type="number" step={0.5} min={0.5} defaultValue={sel.wCm}
+                          onChange={(e) => { const w = +e.target.value; if (w > 0) modSel((o) => { const s = (w * z.pxPerCm) / (o.width || 1); o.set({ scaleX: s }); }); }} />
+                      </label>
+                      <label className="dc-field">
+                        <span>Height · cm</span>
+                        <input type="number" step={0.5} min={0.5} defaultValue={sel.hCm}
+                          onChange={(e) => { const h = +e.target.value; if (h > 0) modSel((o) => { const s = (h * z.pxPerCm) / (o.height || 1); o.set({ scaleY: s }); }); }} />
+                      </label>
+                    </div>
+                    <div className="dc-fieldrow">
+                      <label className="dc-field">
+                        <span>Position X · cm</span>
+                        <input type="number" step={0.5} defaultValue={selPos.x}
+                          onChange={(e) => setProp({ left: z.left + (+e.target.value) * z.pxPerCm })} />
+                      </label>
+                      <label className="dc-field">
+                        <span>Position Y · cm</span>
+                        <input type="number" step={0.5} defaultValue={selPos.y}
+                          onChange={(e) => setProp({ top: z.top + (+e.target.value) * z.pxPerCm })} />
+                      </label>
+                    </div>
+                    <div className="dc-fieldrow">
+                      <label className="dc-field">
+                        <span>Rotation · °</span>
+                        <input type="number" step={5} defaultValue={sel.rot}
+                          onChange={(e) => setProp({ angle: +e.target.value })} />
+                      </label>
+                      <label className="dc-field">
+                        <span>Opacity</span>
+                        <input type="range" min={0.05} max={1} step={0.05} defaultValue={selPos.opacity}
+                          onChange={(e) => setProp({ opacity: +e.target.value })} />
+                      </label>
+                    </div>
+                    <div className="dc-btn-row">
+                      <button className="dc-tool-btn" onClick={centerH}>Centre</button>
+                      <button className="dc-tool-btn" onClick={middleV}>Middle</button>
+                      <button className="dc-tool-btn" onClick={fitArea}>Fit area</button>
+                    </div>
+                    <div className="dc-btn-grid">
+                      <button className="dc-tool-btn" onClick={duplicate}>Duplicate</button>
+                      <button className="dc-tool-btn" onClick={() => order("fwd")}>Bring fwd</button>
+                      <button className="dc-tool-btn" onClick={() => order("back")}>Send back</button>
+                      <button className="dc-tool-btn" onClick={toggleLock}>{sel.locked ? "Unlock" : "Lock"}</button>
+                      <button className="dc-tool-btn danger" onClick={remove}>Delete</button>
+                    </div>
+                    <button className="dc-tool-btn" style={{ marginTop: 8, width: "100%" }}
+                      onClick={() => { cvRef.current?.discardActiveObject(); cvRef.current?.renderAll(); }}>Done</button>
+                  </div>
+                ) : (
+                  <div className="dc-note">Select an element on the canvas to edit its size, position, rotation and opacity.</div>
+                )}
               </div>
             )}
-
-            <div className="dc-panel-sec">
-              <h4>Need a hand?</h4>
-              <div className="dc-note">Our designers can clean up your artwork, fix resolution issues and prepare print-ready files.</div>
-              <a className="dc-tool" style={{ marginTop: 10, textDecoration: "none" }}
-                href="https://wa.me/2348108385033?text=Hi%20Real%20Printing!%20I%20need%20a%20designer%20to%20help%20finish%20my%20design"
-                target="_blank" rel="noreferrer">Request a designer →</a>
-            </div>
 
             <div className="dc-panel-sec">
               <h4>Print checks {checks.length ? <span className={`dc-check-count ${errors ? "err" : "warn"}`}>{checks.length}</span> : <span className="dc-check-ok">✓ all good</span>}</h4>
@@ -994,17 +1055,44 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
                 <div key={i} className={`dc-check ${c.sev}`}>
                   <span className="dc-check-icon">{c.sev === "error" ? "⛔" : "⚠"}</span>
                   <p>{c.msg}</p>
-                  {c.item && <button className="dc-check-goto" onClick={() => { cvRef.current!.setActiveObject(c.item!); cvRef.current!.renderAll(); updateSel(); }}>Select</button>}
+                  {c.item && <button className="dc-check-goto" onClick={() => { cvRef.current!.setActiveObject(c.item!); cvRef.current!.renderAll(); updateSel(); setRightTab("artwork"); }}>Select</button>}
                 </div>
               ))}
               {!checks.length && <p className="dc-hint">Everything in the print area will print cleanly.</p>}
+            </div>
+
+            <div className="dc-panel-sec">
+              <a className="dc-tool" style={{ textDecoration: "none" }}
+                href="https://wa.me/2348108385033?text=Hi%20Real%20Printing!%20I%20need%20a%20designer%20to%20help%20finish%20my%20design"
+                target="_blank" rel="noreferrer">Request a designer →</a>
             </div>
           </div>
         </div>
       </div>
 
+      {/* ---- bottom bar ---- */}
+      <footer className="dc-bottom">
+        <div className="dc-total">
+          <span>Total Price</span>
+          <b>₦{price.toLocaleString()}</b>
+          <small>₦{PRICING.base.toLocaleString()} per shirt · {savedAt ? `saved ${savedAt}` : "auto-saves"}</small>
+        </div>
+        <div className="dc-delivery">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg>
+          <span>Estimated delivery</span>
+          <b>{delivery}</b>
+        </div>
+        <div className="dc-checkout">
+          <button className="dc-tbtn" onClick={() => { autosave(); say("Design saved — checkout opens your proof next."); }}>Add to cart</button>
+          <button className="dc-send" disabled={errors > 0} onClick={sendToPrint}
+            title={errors ? "Fix the errors to continue" : "Review proofs and send to print"}>
+            {errors ? `${errors} error${errors > 1 ? "s" : ""} to fix` : "Proceed to checkout"}
+          </button>
+        </div>
+      </footer>
+
       {/* mobile tools button */}
-      <button className="dc-mobile-panel" onClick={() => setSheetOpen(true)}>Layers &amp; tools</button>
+      <button className="dc-mobile-panel" onClick={() => setSheetOpen(true)}>Tools &amp; options</button>
 
       {/* ---- proof modal ---- */}
       {proofOpen && (
@@ -1050,3 +1138,40 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
 }
 
 type ITextLike = fabric.FabricObject & { text?: string };
+
+function FontPicker({ value, onPick }: { value: string; onPick: (f: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div className="dc-fontpick" ref={ref}>
+      <button type="button" className="dc-fontpick-btn" style={{ fontFamily: value }}
+        onClick={() => setOpen(!open)}>
+        <span>{value}</span>
+        <svg width="10" height="6" viewBox="0 0 10 6" fill="none">
+          <path d="M1 1l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      </button>
+      {open && (
+        <div className="dc-fontpick-list">
+          {FONT_GROUPS.map((g) => (
+            <div key={g.label}>
+              <div className="dc-fontpick-group">{g.label}</div>
+              {g.fonts.map((f) => (
+                <button key={f} type="button" className={f === value ? "on" : ""}
+                  style={{ fontFamily: f }} onClick={() => { onPick(f); setOpen(false); }}>
+                  {f}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
