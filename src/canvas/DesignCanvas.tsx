@@ -7,7 +7,8 @@ import {
 } from "./config";
 import GarmentMock, { garmentDataUrl, VIEW_SIDES, type GarmentView } from "./Garment";
 
-export interface Mock { name: string; view: GarmentView; emoji?: string }
+export interface MockPhotos { front?: string; back?: string; sleeve?: string }
+export interface Mock { name: string; view: GarmentView; emoji?: string; photos?: MockPhotos }
 
 type CheckSev = "error" | "warning";
 interface CheckResult { sev: CheckSev; msg: string; item?: fabric.FabricObject }
@@ -57,6 +58,11 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
   });
   const side: SideDef = sideList.find((s) => s.id === sideId) || sideList[0];
   const colors = PRODUCT_COLORS[product.name] || PRODUCT_COLORS["Unisex Classic Tee"];
+  // photo mockup for this side if the product ships one (sleeves share one photo, right mirrors)
+  const sidePhoto = product.photos
+    ? (side.id === "leftSleeve" || side.id === "rightSleeve" ? product.photos.sleeve : product.photos[side.id])
+    : undefined;
+  const mirrorPhoto = side.id === "rightSleeve";
   const activeColor = colors.find((c) => c.id === colorId) || colors[0];
   const boardW = () => boardRef.current?.clientWidth || 700;
   const boardH = () => boardRef.current?.clientHeight || 640;
@@ -682,14 +688,21 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
     for (const s of sideList) {
       const j = sidesRef.current[s.id];
       if (!j || !JSON.parse(j).objects?.length) continue;
-      const tmp = new fabric.StaticCanvas(document.createElement("canvas"), { width: bw, height: bh });
+      const tmp = new fabric.StaticCanvas(document.createElement("canvas"), { width: bw, height: bh, backgroundColor: "#f4f4ef" });
       await tmp.loadFromJSON(j);
+      const photo = product.photos
+        ? (s.id === "leftSleeve" || s.id === "rightSleeve" ? product.photos.sleeve : product.photos[s.id])
+        : undefined;
       const bg = await fabric.FabricImage
-        .fromURL(garmentDataUrl(product.view, s.id, activeColor?.hex || "#fff", 960))
+        .fromURL(photo || garmentDataUrl(product.view, s.id, activeColor?.hex || "#fff", 960))
         .catch(() => null);
       if (bg) {
-        const sc = Math.max(bw / (bg.width || 1), bh / (bg.height || 1));
-        bg.set({ scaleX: sc, scaleY: sc, left: bw / 2, top: bh / 2, originX: "center", originY: "center" });
+        if (photo && activeColor && !/^#f{3,8}$/i.test(activeColor.hex)) {
+          bg.filters.push(new fabric.filters.BlendColor({ color: activeColor.hex, mode: "multiply" }));
+          bg.applyFilters();
+        }
+        const sc = Math.min(bw / (bg.width || 1), bh / (bg.height || 1)) * 0.94;
+        bg.set({ scaleX: sc, scaleY: sc, left: bw / 2, top: bh / 2, originX: "center", originY: "center", flipX: s.id === "rightSleeve" });
         tmp.add(bg); tmp.moveObjectTo(bg, 0);
       }
       tmp.renderAll();
@@ -824,9 +837,20 @@ export default function DesignCanvas({ products, initialName }: { products: Mock
           <div className="dc-stage">
             <div className="dc-shell">
               <div className="dc-board" ref={boardRef} style={{ background: "#f4f4ef" }}>
-                <div className="dc-mock" style={{ opacity: preview ? 1 : 0.92 }}>
-                  <GarmentMock view={product.view} side={side.id} hex={activeColor?.hex || "#ffffff"} />
-                </div>
+                {sidePhoto ? (
+                  <div className="dc-mock dc-photo" style={{ opacity: preview ? 1 : 0.92 }}>
+                    <div className="dc-mock-tint" style={{
+                      background: activeColor?.hex || "#ffffff",
+                      WebkitMaskImage: `url(${sidePhoto})`, maskImage: `url(${sidePhoto})`,
+                    }} />
+                    <img src={sidePhoto} alt={product.name} draggable={false}
+                      style={{ mixBlendMode: "multiply", transform: mirrorPhoto ? "scaleX(-1)" : undefined }} />
+                  </div>
+                ) : (
+                  <div className="dc-mock" style={{ opacity: preview ? 1 : 0.92 }}>
+                    <GarmentMock view={product.view} side={side.id} hex={activeColor?.hex || "#ffffff"} />
+                  </div>
+                )}
                 <canvas ref={elRef} className="dc-canvas" />
                 {!preview && (
                   <>

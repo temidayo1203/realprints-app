@@ -481,6 +481,9 @@ a { text-decoration: none; color: inherit; }
 .dc-board { position: relative; width: 100%; height: min(58vh, 560px); border-radius: 10px; overflow: hidden; border: 1px solid rgba(0,0,0,.05); }
 .dc-mock { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; }
 .dc-garment { width: 100%; height: 100%; }
+.dc-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.dc-mock-tint { position: absolute; inset: 0; mask-size: contain; mask-position: center; mask-repeat: no-repeat;
+  -webkit-mask-size: contain; -webkit-mask-position: center; -webkit-mask-repeat: no-repeat; }
 .dc-canvas { position: absolute; inset: 0; }
 .dc-board .canvas-container { position: absolute !important; inset: 0; }
 .dc-zone { position: absolute; border: 2px solid rgba(255,255,255,.9); box-shadow: 0 0 0 1px rgba(0,0,0,.25); border-radius: 4px; pointer-events: none; }

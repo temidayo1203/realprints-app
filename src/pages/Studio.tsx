@@ -4,7 +4,10 @@ import { supabase } from "../supabase";
 import DesignCanvas, { type Mock } from "../canvas/DesignCanvas";
 
 const PRODUCTS: Mock[] = [
-  { name: "Unisex Classic Tee", view: "tee", emoji: "👕" },
+  {
+    name: "Unisex Classic Tee", view: "tee", emoji: "👕",
+    photos: { front: "/mockups/tee-front.png", back: "/mockups/tee-back.png", sleeve: "/mockups/tee-sleeve.png" },
+  },
   { name: "Premium T-shirt", view: "longtee", emoji: "🧥" },
   { name: "Face Caps", view: "cap", emoji: "🧢" },
 ];
